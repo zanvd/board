@@ -1,0 +1,375 @@
+# board — Implementation plan
+
+This plan sets the order of work for building `board` as described in `SPEC.md`. The spec stays the source of truth. **The plan was approved on 2026-11-26, and its decisions and assumptions are now in `SPEC.md`. Nothing is implemented yet.** Coding starts only when you ask, one milestone at a time.
+
+Written 2026-11-26. Toolchain: Go 1.27.1. The local module cache already has `charm.land/bubbletea/v2` v2.0.9, `charm.land/bubbles/v2` v2.2.1 and `charm.land/lipgloss/v2` v2.0.6.
+
+## 1. Decisions from the planning Q&A
+
+These change or sharpen the spec. All of them are now in `SPEC.md`.
+
+| # | Decision | SPEC sections |
+|---|---|---|
+| D1 | `updated_at` changes only when the summary, description or status changes. That covers `UpdateTask` and a `MoveTask` into another column. Rank-only moves, links and comments never change it. The rule "refresh the draft's base `updated_at` after each link/comment change" is dropped: with D1 it isn't needed, and it would hide an edit made in another window. The "changed in another window" note then means that a draft field changed elsewhere. | 2 (Task), 4.3 (`UpdateTask`, `MoveTask`), 5, 8.1 (Saving) |
+| D2 | `?` toggles help only when no text field has focus, like `q` and `s`. In a dialog's multi-line field, `enter` inserts a newline and `ctrl+s` submits the dialog. `enter` still submits from single-line fields, choice fields and the [OK] button. | 8.3 |
+| D3 | `shift+←/→` (`H`/`L`) moves the card to the **end** of the neighbouring column, and the selection follows it. | 8.3 |
+| D4 | A new test-support package, `src/tracker/trackertest`, holds the in-memory `Store` and a settable clock. tracker's tests are in `package tracker_test`, and an `export_test.go` injects the clock into `Service.now`. The tui tests use the same store. | 4.1, 11 |
+| D5 | The dialog component takes custom buttons, with [OK] [Cancel] as the default. The save-conflict dialog has [Overwrite] [Reload] [Cancel]. Cancel closes it and keeps the draft unsaved, so the next `ctrl+s` asks again. | 5, 8.1 (Dialogs) |
+| D6 | If a task draft has unsaved changes, `q` and `ctrl+c` ask "Discard unsaved changes and quit?". Pressing `ctrl+c` again in that dialog quits anyway. | 8.1, 8.3 |
+| D7 | Before comparing versions, the update check strips a `git describe` suffix (`-<n>-g<hash>`, `-dirty`) from the current version. If what's left still isn't valid semver (`dev`, a bare commit hash), it's treated like `dev`: the latest version is reported but never marked as newer. A `tag_name` without a leading `v` gets one added. | 7 |
+| D8 | An existing task opens with focus on the right pane (links and comments), so the letter keys work right away. A task just created from the board opens with focus in Description. | 8.1 (Task) |
+| D9 | A comment's ID is an `INTEGER PRIMARY KEY AUTOINCREMENT` assigned by SQLite. It's unique across all comments, never reused, and not shown in the UI. `task_id` is only a foreign key, with an index. Comments are written one row at a time through new `Tx` methods (`AddComment`, `UpdateComment`, `DeleteComment`), and `SaveTask` no longer touches them. | 2 (Comment), 3.2, 3.3, 4.3, 4.4, 8.1, 11 |
+
+## 2. Assumptions (gaps filled)
+
+These fill places where the spec said nothing. They're approved and now in `SPEC.md`.
+
+**Domain**
+- **A1** Ranks stay dense (0…n-1). Every operation that changes which tasks are in a column renumbers the affected columns: create, move, a status change through `UpdateTask`, and delete. Only tasks whose rank changed are saved. Loading tolerates gaps and ties (sorted by rank, then number). A negative rank is an invalid row.
+- **A2** In `MoveTask(id, status, position)`, `position` is the task's final index in the target column, counted without the task itself and clamped to `[0, n]`. The same status means a reorder. Dropping a card "before card X" uses the index of X once the dragged card is removed.
+- **A3** Links:
+  - "A parent B" replaces any parent A already had, mirroring the `child` rule.
+  - Duplicate `related` links are checked in both directions.
+  - Blocking cycles (A blocks B, B blocks A) are allowed, because the spec only rejects parent cycles.
+  - Errors: a link to the task itself or to another project gives `ErrInvalid`, an unknown ID gives `ErrNotFound`, and a parent cycle gives `ErrCycle`.
+  - `RemoveLink` accepts all five kinds, and returns `ErrNotFound` when no such link exists.
+- **A4** Text: project names and summaries are trimmed and must not be empty. Comment bodies lose trailing whitespace and must not be empty. Descriptions are stored as typed.
+- **A5** `ParseID` accepts `^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]*$`. The TUI uppercases project keys and task IDs as they're typed, and `tracker` still validates them.
+- **A6** Ordering: projects by key, comments by ID. Resolved links are grouped as Parent, Children, Blocks, Blocked by, Related, each sorted by task number.
+- **A7** Load validation runs in `sqlitestore` with `tracker`'s validators:
+  - projects: key format, name, `next_task_number ≥ 1`
+  - tasks: `id == FormatID(project_key, number)`, number ≥ 1, summary, status, rank ≥ 0, timestamps
+  - links: stored kind, target in the same project, not the task itself, at most one parent per task
+  - comments: id ≥ 1, body, timestamps
+
+  Errors read like `tasks row "PROJ-3": invalid status "doing"` and wrap `ErrInvalid`. The parent-cycle walk keeps a visited set, so a cycle written by hand is reported instead of looping forever.
+
+**UI**
+- **A8** Navigation is a stack.
+  - `esc` goes back one screen, and does nothing on Projects.
+  - Opening a linked task adds it on top.
+  - [Projects] goes back to the start.
+  - [Board] returns to the current project's board, and is dimmed when no project is open.
+  - [Settings] or `s` opens Settings on top.
+  - Every way of leaving a task view with unsaved changes asks first.
+- **A9** Settings keys, which 8.3 doesn't list: `↑/↓` or `j/k` move between the two active rows, and `enter` or `space` toggles the setting or runs the check. The Database row is display-only.
+- **A10** Confirmations: deleting a task (`d`) or a comment (`x`) asks y/n. Removing a link (`x`) doesn't ask, since it's easy to add again. Discarding unsaved changes asks y/n. Deleting a project requires typing its key.
+- **A11** Task view focus order: Summary → Status → Description → right pane. `tab` moves forward and `shift+tab` back, in dialogs too.
+  - The right pane is one list (links, then comments) with a cursor. `enter` opens the selected link, `e` edits the selected comment and `x` removes the selected item.
+  - `a` and `c` work whenever no text field has focus.
+  - `ctrl+s` and `ctrl+e` work whatever has focus.
+- **A12** Sizes:
+  - The board needs at least 60 columns, and shows "terminal too small" below that.
+  - The task view stacks its panes below 100 columns.
+  - Status messages clear after 4 s.
+  - A card shows an ID line plus the summary wrapped to 2 lines, cut off with `…`.
+- **A13** The mouse wheel scrolls the column or pane under the cursor without moving the selection. The next key press that moves the selection scrolls back to it.
+- **A14** Comment times are shown in local time as `2006-01-02 15:04`.
+- **A15** External editor:
+  - The command is `$VISUAL`, then `$EDITOR`, then `vi`, split with `strings.Fields` so `code --wait` works.
+  - The temp file is `data/description-*.md`, and it's removed afterwards even if something fails.
+  - If the editor exits with an error, an error is shown and the draft stays as it was.
+  - Trailing newlines added by the editor are trimmed.
+- **A16** The update check at startup stays silent unless it finds a newer release, so being offline shows nothing. "Check now" shows every outcome.
+- **A17** After a reload, the selection stays on the same project key or task ID. If that item is gone, the selection keeps its index, clamped to the list.
+
+## 3. Implementation notes and pitfalls
+
+1. **Never use `INSERT OR REPLACE`.** With foreign keys on, REPLACE deletes the old row first, so `ON DELETE CASCADE` would wipe a project's tasks, or the links other tasks have to this task. `SaveProject` and `SaveTask` use `INSERT … ON CONFLICT(…) DO UPDATE`. Regression tests: saving a project keeps its tasks, and saving a task keeps its comments and the links other tasks declare to it.
+2. **`BEGIN IMMEDIATE` through `database/sql`.** `BeginTx` sends a deferred `BEGIN`.
+   - `Update` and the migration run on a pinned `*sql.Conn` with explicit `BEGIN IMMEDIATE`, `COMMIT` and `ROLLBACK` (a deferred rollback covers errors and panics).
+   - The `Tx` implementation works through a small `querier` interface that both `*sql.Conn` and `*sql.Tx` satisfy.
+   - `View` uses `BeginTx` with `ReadOnly`. In WAL mode its snapshot stays consistent from its first read.
+   - Fallback: modernc's `_txlock=immediate` DSN option.
+   - Migrations need a pinned connection in any case, because `PRAGMA foreign_keys=OFF` applies per connection.
+3. **Connection pragmas** go in the DSN (`_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)`), so every connection in the pool gets them. Build the DSN as a `file:` URI with an escaped path, so a data folder containing spaces, `?` or `#` still works. Check the parameter names against the pinned modernc version.
+4. **`PRAGMA data_version` is per connection.**
+   - `Watch` keeps its own `*sql.Conn` for as long as it runs, and never writes on it.
+   - Its channel has a buffer of 1 and sends never block, so signals coalesce.
+   - The channel is closed when `ctx` is cancelled or a query fails.
+   - The poll interval is an unexported field, so tests can shorten it.
+5. **`PRAGMA user_version`** doesn't accept bound parameters, so the integer is formatted into the statement.
+6. **Time.**
+   - The service stores `now().UTC().Round(0)`. `Round(0)` drops Go's monotonic clock reading.
+   - Timestamps are compared with `Equal`.
+   - With a fixed clock every save gets the same `updated_at`, so conflict tests must move the clock forward (`trackertest.Clock.Advance`).
+7. **Cleanup on delete.**
+   - `DeleteTask` removes references from the other tasks itself and saves them, so it behaves the same on the memory store.
+   - In SQLite, `ON DELETE CASCADE` is the backstop.
+   - The memory store mimics the constraints the service relies on: the project must exist, IDs are unique, and deletes cascade.
+8. **Comment IDs (D9).**
+   - `Tx.AddComment` takes the new ID from `LastInsertId`.
+   - `AUTOINCREMENT` keeps the highest ID ever used in `sqlite_sequence`, so even the newest comment's ID isn't reused after it's deleted. A plain `INTEGER PRIMARY KEY` could reuse it.
+   - The memory store keeps a comment counter that only goes up. The counter is part of the copied state, so a rolled-back `Update` rolls it back too, as SQLite does.
+   - The service checks that a comment belongs to the given task before editing or deleting it. A stale window then gets `ErrNotFound`, never another task's comment.
+9. **Mouse.**
+   - Screens turn bubblezone hits into semantic messages such as `cardPressed{id}`, `cardDropped{id, before}`, `columnDropped{id, status}` and `rowClicked{…}`. The logic and the tests work on those messages, so model tests don't need real screen positions.
+   - Zone IDs follow the pattern `card:<id>`, `col:<status>`, `add:<status>`, `tab:<name>`, `chip:<status>`, `link:<id>`, `btn:<label>`.
+   - The root model owns one `*zone.Manager` instead of using the global one.
+10. **Bubble Tea v2 API**, checked against v2.0.9 in the module cache:
+    - `View() tea.View`, with `AltScreen` and `MouseMode = tea.MouseModeCellMotion`
+    - `tea.KeyPressMsg`
+    - `tea.MouseClickMsg`, `MouseReleaseMsg`, `MouseMotionMsg`, `MouseWheelMsg`
+    - `tea.RequestBackgroundColor`, answered by `tea.BackgroundColorMsg` with `IsDark()`
+    - `lipgloss.LightDark`
+    - `tea.ExecProcess`
+
+    **bubblezone v2 and `modernc.org/sqlite` aren't in the cache.** M0 confirms that bubblezone v2 targets Bubble Tea v2 and pins both versions.
+11. **`go mod tidy` drops modules nothing imports yet**, so each dependency is added in the milestone that first imports it.
+
+## 4. Package design
+
+### `tracker`
+| File | Contents |
+|---|---|
+| `status.go` | `Status` and its 4 constants, `Statuses`, `Label()`, `Valid()` |
+| `ids.go` | `FormatID`, `ParseID`, `ValidateKey` |
+| `model.go` | `Project{Key, Name; NextTaskNumber}`, `Task{ID, ProjectKey; Number; Summary, Description; Status; Rank; CreatedAt, UpdatedAt; Links; Comments}`, `Links`, `Comment{ID int64; Author; CreatedAt, UpdatedAt; Body}` with `Edited()` |
+| `links.go` | `LinkKind` (`parent`, `child`, `blocks`, `blocked_by`, `related`) with `Valid()` and `Label()`, the mapping to the declaring side, the parent-cycle walk |
+| `validate.go` | `ValidateProject`, `ValidateTask`, `ValidateComment`, used by the service before saving and by `sqlitestore` on load |
+| `errors.go` | `ErrNotFound`, `ErrInvalid`, `ErrExists`, `ErrConflict`, `ErrCycle` |
+| `store.go` | `Store` and `Tx`, exactly as in SPEC 4.3 |
+| `service*.go` | `Service`, `NewService(store)` and the operations below, split by area |
+
+Service API. The spec names the operations but not their return types, so the types below are my proposal:
+```go
+ListProjects() ([]ProjectSummary, error)          // ProjectSummary{Project; Counts map[Status]int}
+CreateProject(key, name string) (Project, error)
+RenameProject(key, name string) error
+DeleteProject(key string) error
+Board(key string) (Board, error)                  // Board{Project; Columns []Column}; Column{Status; Tasks []Task}
+Task(id string) (TaskDetail, error)               // TaskDetail{Task; Links []LinkedTask}; LinkedTask{Kind; ID, Summary; Status}
+CreateTask(key string, t NewTask) (Task, error)   // NewTask{Summary, Description; Status}
+UpdateTask(id string, u TaskUpdate) (Task, error) // TaskUpdate{Summary, Description; Status; BaseUpdatedAt}
+MoveTask(id string, status Status, position int) error
+DeleteTask(id string) error
+AddComment(id, author, body string) (Comment, error) // Comment.ID comes from the store
+EditComment(id string, commentID int64, body string) error
+DeleteComment(id string, commentID int64) error
+AddLink(id string, kind LinkKind, otherID string) error
+RemoveLink(id string, kind LinkKind, otherID string) error
+```
+Internal helpers:
+- `loadProject(tx, key)`
+- `loadTask(tx, id)`, which returns the task and all its project's tasks, because links and ranks need the other tasks
+- `placeInColumn(tasks, id, status, pos)`, which returns only the tasks it changed
+- `resolveLinks(task, siblings)`
+
+### `tracker/trackertest` (D4)
+- `NewStore() *Store`. `View` gets a snapshot `Tx` whose writes fail. `Update` works on a deep copy and keeps it only if `fn` returns nil.
+- Comment IDs come from a counter that only goes up and is part of the copied state (note 8).
+- `Store.FailOn(func(op, arg string) error)` injects failures for the "no partial change" tests, for example failing the second `SaveTask`.
+- `Clock`, with `Now()`, `Set(t)` and `Advance(d)`.
+
+### `sqlitestore`
+| File | Contents |
+|---|---|
+| `store.go` | `Open`, plus `open(path, steps)` for tests, `Close`, `View`, `Update` |
+| `migrations.go` | `var migrations []string`, `migrate(conn, steps)` |
+| `tx.go` | the `Tx` writes, including the single-row comment writes |
+| `load.go` | row scanning and the A7 validation |
+| `settings.go` | `GetSetting`, `SetSetting` |
+| `watch.go` | `Watch` |
+
+### `config`
+`Settings{CheckUpdatesOnStartup bool}`, `Default()`, the `Store` interface from SPEC 6, `Load`, `Save`, and a constant for the `check_updates_on_startup` key. Only `"true"` and `"false"` parse.
+
+### `update`
+- `Doer interface{ Do(*http.Request) (*http.Response, error) }`
+- `Checker{Client Doer; Repo, Current string}`
+- `Result{Latest, URL string; Newer bool}`
+- `ErrNotConfigured`
+- `Check(ctx)`:
+  - sets a 5 s timeout
+  - sends `Accept: application/vnd.github+json` and `User-Agent: board/<version>`
+  - returns an error naming the status code on any non-200 response
+
+Tests send requests to an `httptest` server through a custom transport, so the struct stays as specified and needs no base-URL field.
+
+### `version`
+`var Version = "dev"`, `var Repo = ""`.
+
+### `tui`
+| File | Contents |
+|---|---|
+| `app.go` | the root `Model`: screen stack, dialog, size, styles, status message, update banner. `Init` asks for the background colour, starts the watch and the startup check. `View` uses `zone.Scan`, the alt screen and cell-motion mouse mode. |
+| `deps.go` | `Deps{Service *tracker.Service; Settings config.Store; Checker UpdateChecker; Changes <-chan struct{}; Author, DBPath, DataDir, Version string; Editor EditorLauncher}`, and `Run(Deps) error` |
+| `screen.go` | the `screen` interface: `Update`, `View(w, h)`, `Reload() error`, `TextFocused() bool`, `Crumb()`, `Keys() help.KeyMap` |
+| `keys.go` | every `key.Binding`, defined once; the help is generated from them |
+| `styles.go` | `Styles`, built from `isDark` |
+| `dialog.go` | the modal: single-line, multi-line and choice fields, custom buttons, inline validation, mouse |
+| `projects.go`, `board.go`, `task.go`, `settings.go` | the screens |
+| `editor.go` | the `EditorLauncher` interface and its implementation, with environment lookup injected |
+| `msgs.go` | `dataChangedMsg`, `statusMsg` and `clearStatusMsg{seq}`, `updateResultMsg`, `editorDoneMsg`, the semantic mouse messages |
+
+### `cmd/board`
+`main.go` declares `var dataDir string`. `run(args, stdout, stderr) int` follows steps 1–7 of SPEC 9. The helpers `checkDataDir(dir) error` and `author(lookup, getenv) string` take their dependencies as arguments, so they can be tested.
+
+## 5. Milestones
+
+Every milestone ends with `make tidy fmt vet test` passing, and its tests are written together with the code. M5 and M6 depend only on M0, so they can be done at any point after it. In the test lists, **bold** items come from SPEC 11.
+
+**Model and effort.** Each milestone names the model and effort I propose for the session that implements it:
+- **Opus 5.5** where correctness is subtle, or where the milestone sets patterns that later ones copy. `xhigh` for the two hardest (M4, M10), `high` for the rest.
+- **Sonnet 5.5** for code the spec pins down well, and for screens that follow an existing pattern.
+- **Haiku 5.5** for M5, a tiny package the spec defines completely.
+
+### M0 — Scaffold (done)
+- **Model:** Sonnet 5.5, `medium`. Mostly boilerplate. The one judgment call is checking that bubblezone v2 targets Bubble Tea v2.
+- **Files:**
+  - `bin/` and `data/` added to the existing `.gitignore`, which only has `.idea` so far
+  - `Makefile` per SPEC 10, with `git describe … 2>/dev/null || echo dev` as the version fallback and a check that `DATA_DIR` is absolute
+  - `README.md`
+  - `src/go.mod` with `module board` and `go 1.27`
+  - `src/version`
+  - a minimal `src/cmd/board`: the `-version` flag, the data-folder check and its exit message
+- **Versions:** confirm and pin bubblezone v2 and modernc (note 10).
+- **Tests:** `checkDataDir` with an empty, a relative and an absolute path.
+- **Done when:**
+  - `make build` produces `bin/board`, and `bin/board -version` prints the version.
+  - A binary from a plain `go build` exits with the "build with make" message (acceptance check 8).
+
+### M1 — `tracker` types and validation
+- **Model:** Sonnet 5.5, `medium`. Types and validators come straight from the spec.
+- **Files:** `status.go`, `ids.go`, `model.go`, `links.go`, `validate.go`, `errors.go`, `store.go`.
+- **Tests:**
+  - **key validation**: valid, too short, too long, lowercase, leading digit
+  - `FormatID`/`ParseID` round trip and rejected IDs
+  - validity and labels of `Status` and `LinkKind`
+  - the validators
+
+### M2 — `tracker/trackertest`
+- **Model:** Sonnet 5.5, `high`. Small, but every tracker test relies on its copies and rollback being exact.
+- **Contents:** the memory store, the clock, failure injection.
+- **Tests:**
+  - `Update` rolls back when `fn` returns an error.
+  - Copies are isolated: changing a loaded task doesn't change the store.
+  - `View` refuses writes.
+  - Deletes cascade.
+  - Comment IDs keep going up after the newest comment is deleted, and a rolled-back `Update` doesn't use one up.
+
+### M3 — `tracker.Service`
+- **Model:** Opus 5.5, `high`. All the business rules live here: ranks, link rules, parent cycles, all-or-nothing changes.
+- **Order:** projects → create, board and task → ranks and moves → update and conflict → delete → comments → links.
+- **Tests:**
+  - Projects: **a duplicate key gives `ErrExists`**.
+  - Numbering: **new IDs skip deleted ones**; a new task goes to the end of its column.
+  - **Ranks** stay dense after a move, a reorder, a status change and a delete (A1, A2). Only changed tasks are saved, counted through the memory store.
+  - **`ErrConflict`** from `UpdateTask`, using a clock that moves forward.
+  - `updated_at` doesn't change on rank moves, links or comments, and does change on a move to another column (D1).
+  - **Inverse links** resolve (children, blocked by, symmetric related). **Links can be added by inverse kind** (`blocked_by`; `child` replaces the old parent). Duplicates are ignored.
+  - Links to the task itself, **to another project**, to unknown IDs and **parent cycles** are rejected.
+  - **Deleting a task removes references to it**, and its children lose their parent.
+  - **Comments can be added, edited and deleted**; `Edited()` works; `AddComment` returns the ID the store assigned; editing or deleting a comment that isn't on the given task gives `ErrNotFound`.
+  - **A failed operation leaves no partial change**: a failure injected partway through `MoveTask`, `DeleteTask` or `AddLink` leaves the store unchanged.
+
+### M4 — `sqlitestore`
+- **Model:** Opus 5.5, `xhigh`. The subtlest code in the project: transactions on pinned connections, migrations with foreign keys off, concurrent writers, `data_version`.
+- **Order:** open, pragmas and migration → `Tx` writes and loads → load validation → settings → `Watch`.
+- **Migration:** v1 is the schema from SPEC 3.2.
+- **Tests** (database file in a temp dir):
+  - **projects, tasks, links and comments round-trip**
+  - **the first open creates the latest version, and reopening changes nothing**
+  - **an older database migrates and keeps its rows**, via `open(path, steps)` with a made-up v2 step
+  - **a newer version is refused** with the message from the spec
+  - **a failing step leaves the version and schema unchanged**
+  - **deleting a project removes its tasks, links and comments**
+  - **comment IDs aren't reused after the newest comment is deleted, and saving a task leaves its comments unchanged**
+  - **`Update` rolls back** on error
+  - **two `Store`s create tasks concurrently** (e.g. 2 × 50 goroutines): all IDs are unique and none are lost
+  - **`Watch` signals when another store commits**, and stops on cancel
+  - **invalid rows** (bad status, bad link kind, malformed ID) **give an error naming the table and row**
+  - **timestamps round-trip exactly**
+  - the REPLACE regression tests (note 1)
+  - settings: get, set, missing key
+
+### M5 — `config`
+- **Model:** Haiku 5.5, `medium`. Two functions and three tests.
+- **Tests** against a map-backed fake: **missing keys give the defaults**, **settings round-trip**, **an invalid value gives an error naming the key**.
+
+### M6 — `update`
+- **Model:** Sonnet 5.5, `medium`. A small HTTP client. The version cleanup (D7) needs care.
+- **Tests** against `httptest`:
+  - **newer, same, older, `dev`, not configured, HTTP error** (404 and 500)
+  - malformed JSON
+  - a `git describe` suffix (D7)
+  - a tag without a `v`
+
+### M7 — TUI foundation and wiring
+- **Model:** Opus 5.5, `high`. Sets the screen, dialog, key and mouse patterns that every later screen copies, on Bubble Tea v2 APIs.
+- **Root model:**
+  - the screen stack (A8)
+  - a header with the app name, breadcrumb and clickable tabs
+  - a footer with short help, full help on `?`, status messages that clear themselves, and the update banner
+- **Shared parts:** light and dark styles, the keymap, the dialog component (D2, D5), the watch loop, the startup check (A16).
+- **Wiring:** the complete `main` from SPEC 9, with an empty placeholder Projects screen.
+- **Tests:**
+  - dialogs: `tab`/`shift+tab` between fields, `enter` vs `ctrl+s` in multi-line fields, inline validation, custom buttons and their mouse messages
+  - `?` is ignored while a text field has focus
+  - the help lists every binding of the active screen
+  - a status message is cleared only by its own `seq`
+  - `dataChangedMsg` triggers `Reload` and starts waiting for the next signal
+
+### M8 — Projects and Settings screens
+- **Model:** Sonnet 5.5, `high`. Two simple screens that follow the M7 patterns.
+- **Projects:** the list with counts, the empty-list hint, the `n`, `r` and `d` dialogs (delete needs the key typed), open with `enter`, click to select and click again to open.
+- **Settings:** version, database path, the startup-check toggle, "Check now" (A9).
+- **Tests:**
+  - opening a project with `enter` and with two clicks
+  - create, rename and delete, including validation errors
+  - **toggling the startup check saves it**
+  - each "Check now" outcome, with a fake checker
+  - a reload keeps the selection (A17)
+
+### M9 — Board
+- **Model:** Opus 5.5, `high`. Column layout, per-column scrolling, and drag and drop.
+- **Layout:** column headers (label, count, `+`), cards, per-column scrolling, the "terminal too small" message (A12).
+- **Keys:** those in SPEC 8.3 with D3 applied, plus `n`, `d` and `r`.
+- **Mouse:** click to select and open, drag and drop (A2), wheel (A13).
+- **Deleted elsewhere:** if the project is deleted elsewhere, a message is shown and the app goes back.
+- **Tests:**
+  - **navigation** across and within columns, including empty columns
+  - **`shift+→` moves the card** to the end of the next column, and the selection follows (D3)
+  - `K`/`J` reorder, including at the top and bottom
+  - dropping before a card, on a column, and on itself (which counts as a click)
+  - the delete confirmation
+  - a reload keeps the selection
+
+### M10 — Task view
+- **Model:** Opus 5.5, `xhigh`. The most state in one place: draft, conflicts, live refresh, the external editor, focus.
+- **Layout and focus:** two panes, stacked when narrow. Summary input, status chips, Description textarea, the right-pane list (A11), initial focus (D8).
+- **Saving:** the draft and its unsaved-changes flag, `ctrl+s`, the conflict dialog (D5).
+- **Links and comments:** their dialogs, and `ctrl+e` for the external editor (A15). Comments show author, time and "(edited)", with no ID (D9).
+- **Live refresh:** the "changed in another window" note; if the task is deleted elsewhere, a message is shown and the app goes back.
+- **Confirmations:** for leaving and quitting with unsaved changes (D6).
+- **Tests:**
+  - **opening a task from the board**
+  - saving
+  - the conflict dialog: Overwrite saves over the newer version, Reload drops the draft, Cancel keeps it
+  - a link or comment change keeps the draft, and the next save doesn't conflict
+  - the confirmations for leaving and quitting with unsaved changes
+  - opening a linked task adds it on top, and `esc` returns
+  - the editor flow with a fake launcher: the temp file is in the data folder and is removed afterwards
+
+### M11 — Acceptance and docs
+- **Model:** Opus 5.5, `high`. Driving two terminals and spotting what's wrong takes judgment more than code.
+- Go through SPEC 12 by hand with `make run DATA_DIR=<scratch>`. That includes two terminals on the same scratch database (live refresh, creating tasks at the same moment, the stale-edit conflict) and a build with `REPO=charmbracelet/bubbletea VERSION=v0.0.1`.
+- Check every screen with both the keyboard and the mouse.
+- Bring `SPEC.md` and `README.md` up to date with anything that drifted.
+
+## 6. Acceptance checks (SPEC 12)
+
+| # | How it's checked | Notes |
+|---|---|---|
+| 1 | `make tidy fmt vet test` | after every milestone |
+| 2 | `make build DATA_DIR=<scratch>`, then the first run creates `<scratch>/board.db` and opens Projects; after a plain `make run`, `git status` shows nothing from `data/` | `data/` goes into `.gitignore` in M0 |
+| 3 | create, edit, move (keys and drag), reorder and delete; inspect the rows with `sqlite3` on the scratch database | M9, M10 |
+| 4 | add a link and check its inverse; try a link to another project | M10 |
+| 5 | two terminals on one scratch database: live refresh, unique IDs, conflict dialog | M11 |
+| 6 | a build with `REPO=charmbracelet/bubbletea VERSION=v0.0.1` shows the banner at startup and from "Check now"; a build without `REPO` stays silent | needs network access |
+| 7 | the database path appears in Settings; turning the startup check off survives a restart | M8 |
+| 8 | a plain `go build` binary exits with the "build with make" message | M0 |
+
+## 7. Next step
+
+Ask for M0 when you want coding to begin. Until the repository has a tag, `make` builds get `dev` (while there are no commits) or a bare commit hash as `VERSION`, and the update check treats both like `dev` (D7).

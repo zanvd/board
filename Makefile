@@ -1,0 +1,39 @@
+VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+REPO     ?=
+DATA_DIR ?= $(CURDIR)/data
+
+LDFLAGS = -X 'board/version.Version=$(VERSION)' -X 'board/version.Repo=$(REPO)' -X 'main.dataDir=$(DATA_DIR)'
+
+.PHONY: check-data-dir
+check-data-dir:
+ifeq ($(filter /%,$(DATA_DIR)),)
+	$(error DATA_DIR must be an absolute path, got "$(DATA_DIR)")
+endif
+
+.PHONY: build
+build: check-data-dir
+	cd src && go build -ldflags "$(LDFLAGS)" -o ../bin/board ./cmd/board
+
+.PHONY:
+run: build
+	./bin/board
+
+.PHONY: test
+test:
+	cd src && go test ./...
+
+.PHONY: vet
+vet:
+	cd src && go vet ./...
+
+.PHONY: fmt
+fmt:
+	cd src && gofmt -w .
+
+.PHONY: tidy
+tidy:
+	cd src && go mod tidy
+
+.PHONY: clean
+clean:
+	rm -rf bin
