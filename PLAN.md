@@ -124,9 +124,8 @@ These fill places where the spec said nothing. They're approved and now in `SPEC
 |---|---|
 | `status.go` | `Status` and its 4 constants, `Statuses`, `Label()`, `Valid()` |
 | `ids.go` | `FormatID`, `ParseID`, `ValidateKey` |
-| `model.go` | `Project{Key, Name; NextTaskNumber}`, `Task{ID, ProjectKey; Number; Summary, Description; Status; Rank; CreatedAt, UpdatedAt; Links; Comments}`, `Links`, `Comment{ID int64; Author; CreatedAt, UpdatedAt; Body}` with `Edited()` |
+| `model.go` | `Project{Key, Name; NextTaskNumber}`, `Task{ID, ProjectKey; Number; Summary, Description; Status; Rank; CreatedAt, UpdatedAt; Links; Comments}`, `Links`, `Comment{ID int64; Author; CreatedAt, UpdatedAt; Body}` with `Edited()`. Each of `Project`, `Task` and `Comment` has a `Validate() error` method, used by the service before saving and by `sqlitestore` on load. `ValidateSummary` and `ValidateCommentBody` check text the service has before it has a whole `Task` or `Comment`. |
 | `links.go` | `LinkKind` (`parent`, `child`, `blocks`, `blocked_by`, `related`) with `Valid()` and `Label()`, the mapping to the declaring side, the parent-cycle walk |
-| `validate.go` | `ValidateProject`, `ValidateTask`, `ValidateComment`, used by the service before saving and by `sqlitestore` on load |
 | `errors.go` | `ErrNotFound`, `ErrInvalid`, `ErrExists`, `ErrConflict`, `ErrCycle` |
 | `store.go` | `Store` and `Tx`, exactly as in SPEC 4.3 |
 | `service*.go` | `Service`, `NewService(store)` and the operations below, split by area |
@@ -229,9 +228,9 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
   - `make build` produces `bin/board`, and `bin/board -version` prints the version.
   - A binary from a plain `go build` exits with the "build with make" message (acceptance check 8).
 
-### M1 — `tracker` types and validation
+### M1 — `tracker` types and validation (done)
 - **Model:** Sonnet 5.5, `medium`. Types and validators come straight from the spec.
-- **Files:** `status.go`, `ids.go`, `model.go`, `links.go`, `validate.go`, `errors.go`, `store.go`.
+- **Files:** `status.go`, `ids.go`, `model.go`, `links.go`, `errors.go`, `store.go`.
 - **Tests:**
   - **key validation**: valid, too short, too long, lowercase, leading digit
   - `FormatID`/`ParseID` round trip and rejected IDs
