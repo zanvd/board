@@ -237,7 +237,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
   - validity and labels of `Status` and `LinkKind`
   - the validators
 
-### M2 — `tracker/trackertest`
+### M2 — `tracker/trackertest` (done)
 - **Model:** Sonnet 5.5, `high`. Small, but every tracker test relies on its copies and rollback being exact.
 - **Contents:** the memory store, the clock, failure injection.
 - **Tests:**
@@ -279,6 +279,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
   - **`Watch` signals when another store commits**, and stops on cancel
   - **invalid rows** (bad status, bad link kind, malformed ID) **give an error naming the table and row**
   - **timestamps round-trip exactly**
+  - deleting or updating a missing project, task or comment gives `ErrNotFound` (`RowsAffected` is 0), like the memory store
   - the REPLACE regression tests (note 1)
   - settings: get, set, missing key
 

@@ -255,6 +255,8 @@ type Tx interface {
 }
 ```
 
+`DeleteProject`, `DeleteTask`, `UpdateComment` and `DeleteComment` return an error wrapping `ErrNotFound` when the row doesn't exist, in every `Store`. The service checks first and doesn't rely on this; the rule keeps the in-memory and SQLite stores identical.
+
 **Errors:** `ErrNotFound`, `ErrInvalid`, `ErrExists`, `ErrConflict`, `ErrCycle`, wrapped with context.
 
 **Service.** `Service{store Store; now func() time.Time}`.
@@ -295,6 +297,7 @@ type Tx interface {
 - **`Tx`:**
   - `SaveTask` writes the `tasks` row and replaces the task's rows in `links`. It doesn't touch `comments`.
   - `AddComment` inserts one `comments` row and returns the ID SQLite assigned. `UpdateComment` and `DeleteComment` change or remove one row by ID.
+  - `DeleteProject`, `DeleteTask`, `UpdateComment` and `DeleteComment` check `RowsAffected` and return an error wrapping `ErrNotFound` when it is 0.
   - `DeleteProject` and `DeleteTask` rely on `ON DELETE CASCADE` for the dependent rows.
 - **Settings:** `GetSetting(key) (value string, ok bool, err error)` and `SetSetting(key, value) error` read and write the `settings` table. They satisfy `config.Store`.
 - **`Watch(ctx) (<-chan struct{}, error)`:**
