@@ -829,3 +829,7 @@ func TestClock(t *testing.T) {
 func TestStoreSatisfiesTrackerStore(t *testing.T) {
 	var _ tracker.Store = trackertest.NewStore()
 }
+
+func TestClockSatisfiesTrackerClock(t *testing.T) {
+	var _ tracker.Clock = trackertest.NewClock(time.Time{})
+}

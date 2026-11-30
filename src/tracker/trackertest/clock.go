@@ -5,8 +5,7 @@ import (
 	"time"
 )
 
-// Clock is a settable clock. Pass its Now method to the code under test
-// instead of time.Now.
+// Clock is a settable clock. Pass it to tracker.NewService, or other code under test, instead of tracker.SystemClock.
 type Clock struct {
 	mu sync.Mutex
 	t  time.Time

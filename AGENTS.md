@@ -23,7 +23,7 @@
 
 ## Code style
 - Keep it straightforward and readable, but design for testability first. Interfaces and small abstractions are welcome wherever they let code be tested in isolation (stores, clocks, the filesystem, the user lookup, the HTTP client, the editor launcher, and so on).
-- Define an interface in the package that uses it, and inject dependencies through constructors or struct fields instead of reaching for globals, `time.Now`, `os.*` or the network directly. The spec already does this with `tracker.Store` and `Service.now`.
+- Define an interface in the package that uses it, and inject dependencies through constructors or struct fields instead of reaching for globals, `time.Now`, `os.*` or the network directly. The spec already does this with `tracker.Store` and `tracker.Clock`.
 - Don't add abstractions that make nothing easier to test or understand.
 - Comment where the code isn't clear on its own, and explain *why*, not *what*.
 - Wrap errors with context and use the sentinel errors from SPEC 4.3 (`ErrNotFound`, `ErrInvalid`, `ErrExists`, `ErrConflict`, `ErrCycle`).

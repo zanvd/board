@@ -1,6 +1,6 @@
 # board — Implementation plan
 
-This plan sets the order of work for building `board` as described in `SPEC.md`. The spec stays the source of truth. **The plan was approved on 2026-11-26, and its decisions and assumptions are now in `SPEC.md`. Nothing is implemented yet.** Coding starts only when you ask, one milestone at a time.
+This plan sets the order of work for building `board` as described in `SPEC.md`. The spec stays the source of truth. **The plan was approved on 2026-11-26, and its decisions and assumptions are now in `SPEC.md`. Milestones marked (done) are implemented.** Coding starts only when you ask, one milestone at a time.
 
 Written 2026-11-26. Toolchain: Go 1.27.1. The local module cache already has `charm.land/bubbletea/v2` v2.0.9, `charm.land/bubbles/v2` v2.2.1 and `charm.land/lipgloss/v2` v2.0.6.
 
@@ -13,7 +13,7 @@ These change or sharpen the spec. All of them are now in `SPEC.md`.
 | D1 | `updated_at` changes only when the summary, description or status changes. That covers `UpdateTask` and a `MoveTask` into another column. Rank-only moves, links and comments never change it. The rule "refresh the draft's base `updated_at` after each link/comment change" is dropped: with D1 it isn't needed, and it would hide an edit made in another window. The "changed in another window" note then means that a draft field changed elsewhere. | 2 (Task), 4.3 (`UpdateTask`, `MoveTask`), 5, 8.1 (Saving) |
 | D2 | `?` toggles help only when no text field has focus, like `q` and `s`. In a dialog's multi-line field, `enter` inserts a newline and `ctrl+s` submits the dialog. `enter` still submits from single-line fields, choice fields and the [OK] button. | 8.3 |
 | D3 | `shift+←/→` (`H`/`L`) moves the card to the **end** of the neighbouring column, and the selection follows it. | 8.3 |
-| D4 | A new test-support package, `src/tracker/trackertest`, holds the in-memory `Store` and a settable clock. tracker's tests are in `package tracker_test`, and an `export_test.go` injects the clock into `Service.now`. The tui tests use the same store. | 4.1, 11 |
+| D4 | A new test-support package, `src/tracker/trackertest`, holds the in-memory `Store` and a settable clock. tracker's tests are in `package tracker_test` and pass a `trackertest.Clock` to `NewService`. The tui tests use the same store. | 4.1, 11 |
 | D5 | The dialog component takes custom buttons, with [OK] [Cancel] as the default. The save-conflict dialog has [Overwrite] [Reload] [Cancel]. Cancel closes it and keeps the draft unsaved, so the next `ctrl+s` asks again. | 5, 8.1 (Dialogs) |
 | D6 | If a task draft has unsaved changes, `q` and `ctrl+c` ask "Discard unsaved changes and quit?". Pressing `ctrl+c` again in that dialog quits anyway. | 8.1, 8.3 |
 | D7 | Before comparing versions, the update check strips a `git describe` suffix (`-<n>-g<hash>`, `-dirty`) from the current version. If what's left still isn't valid semver (`dev`, a bare commit hash), it's treated like `dev`: the latest version is reported but never marked as newer. A `tag_name` without a leading `v` gets one added. | 7 |
@@ -90,7 +90,7 @@ These fill places where the spec said nothing. They're approved and now in `SPEC
    - The poll interval is an unexported field, so tests can shorten it.
 5. **`PRAGMA user_version`** doesn't accept bound parameters, so the integer is formatted into the statement.
 6. **Time.**
-   - The service stores `now().UTC().Round(0)`. `Round(0)` drops Go's monotonic clock reading.
+   - The service stores `clock.Now().UTC().Round(0)`. `Round(0)` drops Go's monotonic clock reading.
    - Timestamps are compared with `Equal`.
    - With a fixed clock every save gets the same `updated_at`, so conflict tests must move the clock forward (`trackertest.Clock.Advance`).
 7. **Cleanup on delete.**
@@ -128,7 +128,7 @@ These fill places where the spec said nothing. They're approved and now in `SPEC
 | `links.go` | `LinkKind` (`parent`, `child`, `blocks`, `blocked_by`, `related`) with `Valid()` and `Label()`, the mapping to the declaring side, the parent-cycle walk |
 | `errors.go` | `ErrNotFound`, `ErrInvalid`, `ErrExists`, `ErrConflict`, `ErrCycle` |
 | `store.go` | `Store` and `Tx`, exactly as in SPEC 4.3 |
-| `service*.go` | `Service`, `NewService(store)` and the operations below, split by area |
+| `service*.go` | `Service`, `Clock`, `SystemClock`, `NewService(store, clock)` and the operations below, split by area |
 
 Service API. The spec names the operations but not their return types, so the types below are my proposal:
 ```go
@@ -247,7 +247,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
   - Deletes cascade.
   - Comment IDs keep going up after the newest comment is deleted, and a rolled-back `Update` doesn't use one up.
 
-### M3 — `tracker.Service`
+### M3 — `tracker.Service` (done)
 - **Model:** Opus 5.5, `high`. All the business rules live here: ranks, link rules, parent cycles, all-or-nothing changes.
 - **Order:** projects → create, board and task → ranks and moves → update and conflict → delete → comments → links.
 - **Tests:**

@@ -259,7 +259,8 @@ type Tx interface {
 
 **Errors:** `ErrNotFound`, `ErrInvalid`, `ErrExists`, `ErrConflict`, `ErrCycle`, wrapped with context.
 
-**Service.** `Service{store Store; now func() time.Time}`.
+**Service.** `Service{store Store; clock Clock}`, built with `NewService(store, clock)`.
+- `Clock` is an interface with `Now() time.Time`. `SystemClock{}` reads the real time, and tests pass a `trackertest.Clock`.
 - A read-only method runs in one `View`.
 - A method that changes data runs in one `Update`. It re-reads what it needs, applies the change and writes it. If it fails, it returns the error from inside `Update`, so nothing it wrote is kept.
 - Nothing is cached, so changes made elsewhere are always seen.
@@ -274,11 +275,11 @@ type Tx interface {
 | Tasks | `Board(key)` | The 4 columns, each sorted by (rank, number). |
 | | `Task(id)` | The task plus resolved links (kind, ID, summary and status of the other task), grouped as Parent, Children, Blocks, Blocked by, Related, each sorted by task number. Comments are sorted by ID. |
 | | `CreateTask(key, NewTask)` | Gets the next ID and is appended to the end of its column. |
-| | `UpdateTask(id, TaskUpdate)` | Applies summary, description and status onto the stored copy. `ErrConflict` if the stored `updated_at` differs from the update's `BaseUpdatedAt`. If nothing differs, nothing is written. A status change moves the task to the end of its new column and renumbers the old one. |
+| | `UpdateTask(id, TaskUpdate)` | Applies summary, description and status onto the stored copy. If nothing differs, nothing is written and the stored task is returned, even when `BaseUpdatedAt` is out of date, since there is nothing to overwrite. Otherwise `ErrConflict` if the stored `updated_at` differs from the update's `BaseUpdatedAt`. A status change moves the task to the end of its new column and renumbers the old one. |
 | | `MoveTask(id, status, position)` | `position` is the task's final index in the target column, counted without the task and clamped to `[0, n]`. Renumbers the ranks of the affected columns. Only tasks whose rank changed are saved. A move to another column changes the status, so it sets `updated_at`; a reorder within the column doesn't. |
 | | `DeleteTask(id)` | Also removes references to the task from the project's other tasks. Children of a deleted task lose their parent. Renumbers the task's column. |
 | Comments | `AddComment(id, author, body)` | The store assigns the comment's ID. |
-| | `EditComment(id, commentID, body)` | Sets the comment's `updated_at`. `ErrNotFound` if the task has no comment with that ID. |
+| | `EditComment(id, commentID, body)` | Sets the comment's `updated_at`. If the trimmed body is unchanged, nothing is written, so the comment doesn't show as edited. `ErrNotFound` if the task has no comment with that ID. |
 | | `DeleteComment(id, commentID)` | `ErrNotFound` if the task has no comment with that ID. |
 | Links | `AddLink(id, kind, otherID)` | Applies the rules in section 2. |
 | | `RemoveLink(id, kind, otherID)` | Removes the link from whichever task declares it. Takes any of the five kinds. `ErrNotFound` if there is no such link. |
@@ -445,7 +446,7 @@ Key bindings are defined once, and the help is generated from the same definitio
 1. Parse `-version` (prints the version and exits).
 2. Take the data folder from `main.dataDir`, which is set at build time. If it is empty or not absolute, exit with a message saying to build with `make`.
 3. Create the folder if it is missing, and call `sqlitestore.Open(<dataDir>/board.db)`, which creates and migrates the database.
-4. Load the settings with `config.Load(store)`, create the service with `tracker.NewService(store)`, and start `store.Watch(ctx)`.
+4. Load the settings with `config.Load(store)`, create the service with `tracker.NewService(store, tracker.SystemClock{})`, and start `store.Watch(ctx)`.
 5. Get the comment author (8.5).
 6. Build the update checker from `version.Repo` and `version.Version`.
 7. Run the UI. Close the store when it exits.
@@ -473,7 +474,7 @@ All three are passed to the build via `-ldflags "-X board/version.Version=… -X
 
 ## 11. Testing
 
-- **tracker:** service tests against the in-memory store and settable clock in `tracker/trackertest`. The in-memory `Update` works on a copy and keeps it only when `fn` returns nil. Like SQLite, it assigns comment IDs that only go up. tracker's tests are in package `tracker_test`, and an `export_test.go` injects the clock into `Service.now`. The tui tests use the same store. The tests cover:
+- **tracker:** service tests against the in-memory store and settable clock in `tracker/trackertest`. The in-memory `Update` works on a copy and keeps it only when `fn` returns nil. Like SQLite, it assigns comment IDs that only go up. tracker's tests are in package `tracker_test` and pass a `trackertest.Clock` to `NewService`. The tui tests use the same store. The tests cover:
   - key validation
   - rejecting a duplicate project key
   - task numbering that skips deleted IDs
