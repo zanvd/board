@@ -287,7 +287,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
 - **Model:** Haiku 5.5, `medium`. Two functions and three tests.
 - **Tests** against a map-backed fake: **missing keys give the defaults**, **settings round-trip**, **an invalid value gives an error naming the key**.
 
-### M6 — `update`
+### M6 — `update` (done)
 - **Model:** Sonnet 5.5, `medium`. A small HTTP client. The version cleanup (D7) needs care.
 - **Tests** against `httptest`:
   - **newer, same, older, `dev`, not configured, HTTP error** (404 and 500)
