@@ -1,6 +1,8 @@
 package tracker_test
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"board/tracker"
@@ -43,21 +45,21 @@ func TestDeclared(t *testing.T) {
 	}
 }
 
-func TestWouldCycle(t *testing.T) {
+func TestCheckParentCycle(t *testing.T) {
 	parents := map[string]string{"B": "A", "C": "B"}
 	of := func(id string) string { return parents[id] }
-	if !tracker.WouldCycle(of, "A", "C") {
-		t.Error("A under C should cycle")
+	if err := tracker.CheckParentCycle(of, "A", "C"); !errors.Is(err, tracker.ErrCycle) {
+		t.Errorf("A under C = %v, want ErrCycle", err)
 	}
-	if !tracker.WouldCycle(of, "A", "A") {
-		t.Error("A under itself should cycle")
+	if err := tracker.CheckParentCycle(of, "A", "A"); !errors.Is(err, tracker.ErrCycle) {
+		t.Errorf("A under itself = %v, want ErrCycle", err)
 	}
-	if tracker.WouldCycle(of, "C", "A") {
-		t.Error("C under A is fine")
+	if err := tracker.CheckParentCycle(of, "C", "A"); err != nil {
+		t.Errorf("C under A = %v, want nil", err)
 	}
-	// Hand-edited data with an existing cycle must terminate.
 	loop := map[string]string{"X": "Y", "Y": "X"}
-	if tracker.WouldCycle(func(id string) string { return loop[id] }, "Z", "X") {
-		t.Error("unrelated task reported as cycle")
+	err := tracker.CheckParentCycle(func(id string) string { return loop[id] }, "Z", "X")
+	if !errors.Is(err, tracker.ErrCycle) || !strings.Contains(err.Error(), "already form a cycle") {
+		t.Errorf("Z under an existing loop = %v, want ErrCycle for the existing cycle", err)
 	}
 }

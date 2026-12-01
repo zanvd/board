@@ -54,8 +54,8 @@ func (s *Service) AddLink(id string, kind LinkKind, otherID string) error {
 				}
 				return ""
 			}
-			if WouldCycle(parentOf, decl.ID, target.ID) {
-				return fmt.Errorf("%s as parent of %s: %w", target.ID, decl.ID, ErrCycle)
+			if err := CheckParentCycle(parentOf, decl.ID, target.ID); err != nil {
+				return err
 			}
 			decl.Links.Parent = target.ID
 		case LinkBlocks:

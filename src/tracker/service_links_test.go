@@ -269,3 +269,32 @@ func TestTaskReportsALinkItCannotResolve(t *testing.T) {
 	_, err = e.svc.Task("PROJ-1")
 	wantErr(t, err, tracker.ErrInvalid)
 }
+
+func TestAddParentReportsACycleMadeByHand(t *testing.T) {
+	e := linkEnv(t, 3)
+	// Bypass the service: only a hand edit can make PROJ-1 and PROJ-2 each other's parent.
+	err := e.store.Update(func(tx tracker.Tx) error {
+		tasks, err := tx.LoadTasks("PROJ")
+		if err != nil {
+			return err
+		}
+		tasks[0].Links.Parent, tasks[1].Links.Parent = "PROJ-2", "PROJ-1"
+		if err := tx.SaveTask(tasks[0]); err != nil {
+			return err
+		}
+		return tx.SaveTask(tasks[1])
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := e.snapshot()
+	wantErr(t, e.svc.AddLink("PROJ-3", parent, "PROJ-1"), tracker.ErrCycle)
+	wantErr(t, e.svc.AddLink("PROJ-1", child, "PROJ-3"), tracker.ErrCycle)
+	equal(t, "store", e.snapshot(), before)
+	// The tasks still load, so the loop can be undone from the UI.
+	e.detail("PROJ-1")
+	if err := e.svc.RemoveLink("PROJ-1", parent, "PROJ-2"); err != nil {
+		t.Fatal(err)
+	}
+	e.link("PROJ-3", parent, "PROJ-1")
+}
