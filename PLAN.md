@@ -283,7 +283,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
   - the REPLACE regression tests (note 1)
   - settings: get, set, missing key
 
-### M5 — `config`
+### M5 — `config` (done)
 - **Model:** Haiku 5.5, `medium`. Two functions and three tests.
 - **Tests** against a map-backed fake: **missing keys give the defaults**, **settings round-trip**, **an invalid value gives an error naming the key**.
 
