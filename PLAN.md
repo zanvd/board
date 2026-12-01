@@ -262,7 +262,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
   - **Comments can be added, edited and deleted**; `Edited()` works; `AddComment` returns the ID the store assigned; editing or deleting a comment that isn't on the given task gives `ErrNotFound`.
   - **A failed operation leaves no partial change**: a failure injected partway through `MoveTask`, `DeleteTask` or `AddLink` leaves the store unchanged.
 
-### M4 — `sqlitestore`
+### M4 — `sqlitestore` (done)
 - **Model:** Opus 5.5, `xhigh`. The subtlest code in the project: transactions on pinned connections, migrations with foreign keys off, concurrent writers, `data_version`.
 - **Order:** open, pragmas and migration → `Tx` writes and loads → load validation → settings → `Watch`.
 - **Migration:** v1 is the schema from SPEC 3.2.

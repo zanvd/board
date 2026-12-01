@@ -147,7 +147,7 @@ CREATE TABLE settings (
 ```
 
 ### 3.3 Rules
-- **Connection:** every connection turns `foreign_keys` on, uses WAL journal mode and sets `busy_timeout` to 5 s.
+- **Connection:** every connection turns `foreign_keys` on, uses WAL journal mode, sets `busy_timeout` to 5 s and sets `temp_store` to memory. The last keeps SQLite's temporary files (sorts, statement journals, transient indexes) out of the system temp folder, so nothing is written outside the data folder.
 - **Transactions:** a write transaction starts with `BEGIN IMMEDIATE`. It takes the write lock up front, so concurrent writers queue instead of failing partway through. A read transaction sees one consistent snapshot. With WAL, readers and the writer never block each other.
 - **All or nothing:** every change runs in one transaction, so a crash or an error never leaves part of it behind.
 - **Timestamps:** stored as RFC 3339 text in UTC, with nanoseconds (`time.RFC3339Nano`). The `updated_at` conflict check (4.3) then compares exact values after a round trip.
