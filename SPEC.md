@@ -425,7 +425,7 @@ Each dialog has clickable buttons, [OK]/[Cancel] by default, and shows validatio
 | Board | `←/→` `h/l` column · `↑/↓` `j/k` card · `enter` open · `n` new task in column · `shift+←/→` `H/L` move card to the end of the next column (the selection follows) · `shift+↑/↓` `K/J` reorder · `d` delete · `r` reload |
 | Task | `tab`/`shift+tab` focus · `←/→` status (when focused) · `ctrl+s` save · `ctrl+e` description in `$EDITOR` (both with any focus) · `a` add link · `c` add comment (when no text field has focus) · in the right pane: `↑/↓` `j/k` move · `enter` open linked task · `e` edit comment · `x` remove link/comment |
 | Settings | `↑/↓` `j/k` move · `enter`/`space` toggle or check now |
-| Dialogs | `tab`/`shift+tab` next/previous field · `enter` confirm (in a multi-line field it inserts a newline) · `ctrl+s` confirm from any field · `esc` cancel |
+| Dialogs | `tab`/`shift+tab` next/previous field · `enter` confirm (in a multi-line field it inserts a newline) · `ctrl+s` confirm from any field · `←/→` choose (choice fields) · `y`/`n` answer a y/n question · `esc` cancel |
 
 Key bindings are defined once, and the help is generated from the same definitions.
 

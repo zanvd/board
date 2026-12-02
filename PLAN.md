@@ -295,7 +295,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
   - a `git describe` suffix (D7)
   - a tag without a `v`
 
-### M7 — TUI foundation and wiring
+### M7 — TUI foundation and wiring (done)
 - **Model:** Opus 5.5, `high`. Sets the screen, dialog, key and mouse patterns that every later screen copies, on Bubble Tea v2 APIs.
 - **Root model:**
   - the screen stack (A8)

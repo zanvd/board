@@ -1,0 +1,34 @@
+package tui
+
+import "board/update"
+
+// dataChangedMsg means another connection committed to the database (sqlitestore.Watch).
+type dataChangedMsg struct{}
+
+// watchStoppedMsg means the Watch channel closed while the UI was running, so live refresh is off.
+type watchStoppedMsg struct{}
+
+// clearStatusMsg clears the status message, but only if no newer message replaced it in the meantime.
+type clearStatusMsg struct{ seq int }
+
+// updateResultMsg carries the outcome of an update check. A startup check only reports a newer release.
+type updateResultMsg struct {
+	result  update.Result
+	err     error
+	startup bool
+}
+
+// Semantic mouse messages. Mouse events are turned into these as soon as a click region is hit, so the logic and
+// the tests work on what was clicked, not on screen positions.
+
+// tabClickedMsg is a click on a header tab.
+type tabClickedMsg struct{ tab string }
+
+// dialogButtonMsg is a click on a dialog button.
+type dialogButtonMsg struct{ label string }
+
+// dialogFieldMsg is a click on a dialog field, which focuses it.
+type dialogFieldMsg struct{ field int }
+
+// dialogOptionMsg is a click on one option of a dialog choice field.
+type dialogOptionMsg struct{ field, option int }

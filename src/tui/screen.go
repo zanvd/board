@@ -1,0 +1,68 @@
+package tui
+
+import (
+	"context"
+
+	"charm.land/bubbles/v2/help"
+	tea "charm.land/bubbletea/v2"
+)
+
+type screenKind int
+
+const (
+	kindProjects screenKind = iota
+	kindBoard
+	kindTask
+	kindSettings
+)
+
+// screen is one entry of the navigation stack. Screens are pointers and change in place.
+type screen interface {
+	// Update handles a message the root didn't handle itself.
+	Update(msg tea.Msg) tea.Cmd
+	// View renders the screen into the body area.
+	View(width, height int) string
+	// Reload reads the screen's data again, keeping the selection where it can. An error wrapping tracker.ErrNotFound
+	// means the screen's own project or task is gone, and the root goes back.
+	Reload() error
+	// TextFocused reports whether a text field has focus, which turns off the global letter keys.
+	TextFocused() bool
+	// Crumb is the screen's part of the breadcrumb.
+	Crumb() string
+	// Keys lists the screen's own bindings for the help.
+	Keys() help.KeyMap
+	Kind() screenKind
+}
+
+// unsavedScreen is implemented by screens that can hold unsaved changes. The root asks before such a screen is closed
+// or the app quits.
+type unsavedScreen interface {
+	Unsaved() bool
+}
+
+// host is what a screen can ask of the root model.
+type host interface {
+	push(s screen)
+	back() tea.Cmd
+	openDialog(d *dialog) tea.Cmd
+	setStatus(text string, isErr bool) tea.Cmd
+}
+
+// env is shared by the root model, its screens and its dialogs.
+type env struct {
+	deps   Deps
+	styles *styles
+	zones  *zones
+	host   host
+}
+
+func (e *env) checkUpdates(startup bool) tea.Cmd {
+	c := e.deps.Checker
+	if c == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		res, err := c.Check(context.Background())
+		return updateResultMsg{result: res, err: err, startup: startup}
+	}
+}
