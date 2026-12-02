@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -30,6 +31,10 @@ type Deps struct {
 func Run(d Deps) error {
 	m := newModel(d)
 	defer m.env.zones.close()
+	// Fail before the UI starts if the data can't be read. Showing an empty list would look like lost data.
+	if err := m.top().Reload(); err != nil {
+		return fmt.Errorf("load projects: %w", err)
+	}
 	_, err := tea.NewProgram(m).Run()
 	return err
 }

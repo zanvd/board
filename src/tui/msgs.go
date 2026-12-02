@@ -32,3 +32,9 @@ type dialogFieldMsg struct{ field int }
 
 // dialogOptionMsg is a click on one option of a dialog choice field.
 type dialogOptionMsg struct{ field, option int }
+
+// projectClickedMsg is a click on a row of the Projects list.
+type projectClickedMsg struct{ key string }
+
+// settingClickedMsg is a click on an active row of Settings.
+type settingClickedMsg struct{ row settingRow }

@@ -316,6 +316,9 @@ func (m *Model) openSettings() tea.Cmd {
 		return nil
 	}
 	s := newSettingsScreen(m.env)
+	if err := s.Reload(); err != nil {
+		return m.setStatus(err.Error(), true)
+	}
 	m.push(s)
 	return nil
 }

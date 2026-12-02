@@ -16,11 +16,13 @@ type styles struct {
 	tabActive lipgloss.Style
 	tabDimmed lipgloss.Style
 
-	title  lipgloss.Style
-	muted  lipgloss.Style
-	errMsg lipgloss.Style
-	status lipgloss.Style
-	banner lipgloss.Style
+	title    lipgloss.Style
+	muted    lipgloss.Style
+	selected lipgloss.Style // the row under the cursor in a list
+	value    lipgloss.Style // a setting's current value
+	errMsg   lipgloss.Style
+	status   lipgloss.Style
+	banner   lipgloss.Style
 
 	dialog         lipgloss.Style
 	label          lipgloss.Style
@@ -56,11 +58,13 @@ func newStyles(isDark bool) styles {
 		tabActive: chip.Bold(true).Foreground(onAccent).Background(accent),
 		tabDimmed: chip.Foreground(faint),
 
-		title:  base.Bold(true),
-		muted:  lipgloss.NewStyle().Foreground(subtle),
-		errMsg: lipgloss.NewStyle().Foreground(red),
-		status: lipgloss.NewStyle().Foreground(green),
-		banner: lipgloss.NewStyle().Foreground(text).Background(bannerBg).Padding(0, 1),
+		title:    base.Bold(true),
+		muted:    lipgloss.NewStyle().Foreground(subtle),
+		selected: lipgloss.NewStyle().Bold(true).Foreground(accent),
+		value:    lipgloss.NewStyle().Foreground(text),
+		errMsg:   lipgloss.NewStyle().Foreground(red),
+		status:   lipgloss.NewStyle().Foreground(green),
+		banner:   lipgloss.NewStyle().Foreground(text).Background(bannerBg).Padding(0, 1),
 
 		dialog: lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).

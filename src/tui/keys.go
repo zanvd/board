@@ -31,10 +31,43 @@ type dialogKeys struct {
 	No          key.Binding
 }
 
+// listKeys move a cursor through a list. They are shared by every screen that has one.
+type listKeys struct {
+	Up   key.Binding
+	Down key.Binding
+}
+
+type projectsKeys struct {
+	Open   key.Binding
+	New    key.Binding
+	Rename key.Binding
+	Delete key.Binding
+}
+
+type settingsKeys struct {
+	Toggle key.Binding
+}
+
 var keys = struct {
-	global globalKeys
-	dialog dialogKeys
+	global   globalKeys
+	dialog   dialogKeys
+	list     listKeys
+	projects projectsKeys
+	settings settingsKeys
 }{
+	list: listKeys{
+		Up:   key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/↓", "move")),
+		Down: key.NewBinding(key.WithKeys("down", "j")),
+	},
+	projects: projectsKeys{
+		Open:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
+		New:    key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new")),
+		Rename: key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "rename")),
+		Delete: key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
+	},
+	settings: settingsKeys{
+		Toggle: key.NewBinding(key.WithKeys("enter", "space"), key.WithHelp("enter/space", "toggle or check")),
+	},
 	global: globalKeys{
 		Interrupt: key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
 		Back:      key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),

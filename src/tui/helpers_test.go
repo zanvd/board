@@ -8,6 +8,8 @@ import (
 	"charm.land/bubbles/v2/help"
 	tea "charm.land/bubbletea/v2"
 
+	"board/tracker"
+	"board/tracker/trackertest"
 	"board/update"
 )
 
@@ -59,10 +61,32 @@ func (c *fakeChecker) Check(context.Context) (update.Result, error) {
 	return c.res, c.err
 }
 
-// newTestModel builds a root model with a fixed size. Its zone manager is closed when the test ends.
+type mapSettings map[string]string
+
+func (m mapSettings) GetSetting(key string) (string, bool, error) {
+	v, ok := m[key]
+	return v, ok, nil
+}
+
+func (m mapSettings) SetSetting(key, value string) error {
+	m[key] = value
+	return nil
+}
+
+// newTestModel builds a root model with a fixed size. Its zone manager is closed when the test ends. A Deps without a
+// Service or Settings gets an empty in-memory one, and the Projects screen is loaded, as Run does.
 func newTestModel(t *testing.T, d Deps) *Model {
 	t.Helper()
+	if d.Service == nil {
+		d.Service = tracker.NewService(trackertest.NewStore(), trackertest.NewClock(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)))
+	}
+	if d.Settings == nil {
+		d.Settings = mapSettings{}
+	}
 	m := newModel(d)
+	if err := m.top().Reload(); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(m.env.zones.close)
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	return m

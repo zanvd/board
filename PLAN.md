@@ -310,7 +310,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
   - a status message is cleared only by its own `seq`
   - `dataChangedMsg` triggers `Reload` and starts waiting for the next signal
 
-### M8 — Projects and Settings screens
+### M8 — Projects and Settings screens (done)
 - **Model:** Sonnet 5.5, `high`. Two simple screens that follow the M7 patterns.
 - **Projects:** the list with counts, the empty-list hint, the `n`, `r` and `d` dialogs (delete needs the key typed), open with `enter`, click to select and click again to open.
 - **Settings:** version, database path, the startup-check toggle, "Check now" (A9).

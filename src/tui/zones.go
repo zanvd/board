@@ -7,8 +7,8 @@ import (
 
 // zones wraps the app's own bubblezone manager (not the package-global one), so each Model has separate click regions.
 //
-// Zone IDs follow one pattern per kind of element: tab:<name>, btn:<label>, field:<i>, opt:<field>:<i>, and later
-// card:<id>, col:<status>, add:<status>, chip:<status>, link:<id>.
+// Zone IDs follow one pattern per kind of element: tab:<name>, btn:<label>, field:<i>, opt:<field>:<i>, project:<key>,
+// setting:<row>, and later card:<id>, col:<status>, add:<status>, chip:<status>, link:<id>.
 type zones struct {
 	m *zone.Manager
 }
