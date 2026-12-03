@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // recorder collects what a dialog's handlers were called with.
@@ -215,9 +217,8 @@ func TestDialogMouseClickPressesButton(t *testing.T) {
 	var r recorder
 	d := r.attach(conflictDialog(m.env))
 	m.openDialog(d)
-	m.View() // records the click regions
 
-	x, y := zonePos(t, m.env.zones, buttonZone("Reload"))
+	x, y := zonePos(t, m, buttonZone("Reload"))
 	m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	if len(r.submits) != 1 || r.submits[0].button != "Reload" {
 		t.Fatalf("submits = %+v, want one Reload", r.submits)
@@ -343,5 +344,33 @@ func TestDialogKeysHelp(t *testing.T) {
 	}
 	if has(confirm, "ctrl+s") {
 		t.Error("confirm help lists ctrl+s")
+	}
+}
+
+func TestSetInputWidthKeepsTextInsideTheField(t *testing.T) {
+	in := textinput.New()
+	in.Prompt = "> "
+	in.SetValue("BEGIN " + strings.Repeat("x", 60) + " END")
+	for _, tt := range []struct {
+		name  string
+		width int
+		pos   int
+	}{
+		{"cursor at the end", 20, len(in.Value())},
+		{"narrower, cursor in the middle", 10, 30},
+		{"cursor at the start", 15, 0},
+	} {
+		in.SetCursor(tt.pos)
+		setInputWidth(&in, tt.width)
+		v := plain(in.View())
+		if w := lipgloss.Width(v); w > len(in.Prompt)+tt.width+1 {
+			t.Errorf("%s: the input is %d cells wide, want at most %d: %q", tt.name, w, len(in.Prompt)+tt.width+1, v)
+		}
+		if in.Position() != tt.pos || in.Value() != "BEGIN "+strings.Repeat("x", 60)+" END" {
+			t.Errorf("%s: cursor %d and value %q changed", tt.name, in.Position(), in.Value())
+		}
+	}
+	if v := plain(in.View()); !strings.Contains(v, "BEGIN") {
+		t.Errorf("with the cursor at the start, the start isn't shown: %q", v)
 	}
 }

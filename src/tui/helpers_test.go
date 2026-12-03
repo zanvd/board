@@ -7,6 +7,7 @@ import (
 
 	"charm.land/bubbles/v2/help"
 	tea "charm.land/bubbletea/v2"
+	zone "github.com/lrstanley/bubblezone/v2"
 
 	"board/tracker"
 	"board/tracker/trackertest"
@@ -129,16 +130,30 @@ func isQuit(cmd tea.Cmd) bool {
 	return ok
 }
 
-// zonePos waits for the zone worker to record the region with the given ID, and returns its top-left cell.
-func zonePos(t *testing.T, z *zones, id string) (x, y int) {
+// zonePos renders m and returns the top-left cell of the region with the given ID.
+//
+// bubblezone records regions on its own goroutine some time after Scan returns, so a Get right after a render can
+// still see where a region was in an earlier render (a card that just moved, for example), or not see it yet. Mouse
+// handlers hit-test every region, so all of them must be in place, not just this one. So the render goes to a fresh
+// manager with one more region at its very end: the worker records regions in order, so once that one is there, all
+// of this render's regions are, and no earlier render's can be.
+func zonePos(t *testing.T, m *Model, id string) (x, y int) {
 	t.Helper()
+	const last = "test:last"
+	z := m.env.zones
+	z.close()
+	z.m = zone.New()
+	z.m.Scan(m.render() + z.m.Mark(last, " "))
 	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if info := z.m.Get(id); !info.IsZero() {
-			return info.StartX, info.StartY
+	for z.m.Get(last).IsZero() {
+		if time.Now().After(deadline) {
+			t.Fatal("the zone worker never recorded the render")
 		}
-		time.Sleep(5 * time.Millisecond)
+		time.Sleep(time.Millisecond)
 	}
-	t.Fatalf("zone %q was never recorded", id)
-	return 0, 0
+	info := z.m.Get(id)
+	if info.IsZero() {
+		t.Fatalf("zone %q isn't on screen", id)
+	}
+	return info.StartX, info.StartY
 }

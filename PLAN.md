@@ -351,7 +351,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
   - opening a linked task adds it on top, and `esc` returns
   - the editor flow with a fake launcher: the temp file is in the data folder and is removed afterwards
 
-### M11 — Acceptance and docs
+### M11 — Acceptance and docs (done)
 - **Model:** Opus 5.5, `high`. Driving two terminals and spotting what's wrong takes judgment more than code.
 - Go through SPEC 12 by hand with `make run DATA_DIR=<scratch>`. That includes two terminals on the same scratch database (live refresh, creating tasks at the same moment, the stale-edit conflict) and a build with `REPO=charmbracelet/bubbletea VERSION=v0.0.1`.
 - Check every screen with both the keyboard and the mouse.

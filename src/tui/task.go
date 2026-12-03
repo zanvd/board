@@ -748,7 +748,7 @@ func (t *taskScreen) leftPane(w, h, descH int) string {
 	}
 	oneLine := lipgloss.NewStyle().MaxWidth(w)
 
-	t.summary.SetWidth(max(w-lipgloss.Width(t.summary.Prompt)-1, 1))
+	setInputWidth(&t.summary, max(w-lipgloss.Width(t.summary.Prompt)-1, 1))
 	t.desc.SetWidth(w)
 	t.desc.SetHeight(descH)
 

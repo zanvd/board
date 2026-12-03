@@ -91,16 +91,14 @@ func (f *fixture) selectedKey() string {
 
 func (f *fixture) click(t *testing.T, zoneID string) {
 	t.Helper()
-	f.m.View() // records the click regions
-	x, y := zonePos(t, f.m.env.zones, zoneID)
+	x, y := zonePos(t, f.m, zoneID)
 	f.send(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 }
 
 // clickRun is click for a click that starts a background command.
 func (f *fixture) clickRun(t *testing.T, zoneID string) {
 	t.Helper()
-	f.m.View()
-	x, y := zonePos(t, f.m.env.zones, zoneID)
+	x, y := zonePos(t, f.m, zoneID)
 	f.sendRun(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 }
 
@@ -393,8 +391,7 @@ func TestProjectsDeleteCancel(t *testing.T) {
 	f.typeKeys("aa")
 	d := f.m.dialog
 	// Click [Cancel].
-	f.m.View()
-	x, y := zonePos(t, f.m.env.zones, buttonZone("Cancel"))
+	x, y := zonePos(t, f.m, buttonZone("Cancel"))
 	f.send(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	if f.m.dialog != nil || !d.done || len(f.projects(t)) != 1 {
 		t.Error("[Cancel] didn't close the dialog without deleting")

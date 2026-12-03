@@ -44,6 +44,21 @@ func lineField(label, value string) *field {
 	return &field{kind: fieldLine, label: label, input: in}
 }
 
+// setInputWidth sets how many cells of text it shows. textinput.SetWidth only stores the width: the input works out
+// which part of its text fits only when the text or the cursor changes. Text set before the width was known, or
+// before the terminal got narrower, would otherwise run past the field and wrap. Setting the text again from empty
+// makes the input work it out afresh, and the cursor goes back where it was.
+func setInputWidth(in *textinput.Model, w int) {
+	if in.Width() == w {
+		return
+	}
+	in.SetWidth(w)
+	value, pos := in.Value(), in.Position()
+	in.SetValue("")
+	in.SetValue(value)
+	in.SetCursor(pos)
+}
+
 func textField(label, value string) *field {
 	ta := textarea.New()
 	ta.ShowLineNumbers = false
@@ -460,7 +475,7 @@ func (d *dialog) View(maxWidth int) string {
 		var body string
 		switch f.kind {
 		case fieldLine:
-			f.input.SetWidth(inner - lipgloss.Width(f.input.Prompt) - 1)
+			setInputWidth(&f.input, inner-lipgloss.Width(f.input.Prompt)-1)
 			body = f.input.View()
 		case fieldText:
 			f.area.SetWidth(inner)

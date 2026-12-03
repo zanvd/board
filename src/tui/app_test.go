@@ -442,8 +442,7 @@ func TestTabs(t *testing.T) {
 
 func TestTabClickWithMouse(t *testing.T) {
 	m := newTestModel(t, Deps{})
-	m.View()
-	x, y := zonePos(t, m.env.zones, tabZone(tabSettings))
+	x, y := zonePos(t, m, tabZone(tabSettings))
 	m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	if m.top().Kind() != kindSettings {
 		t.Errorf("stack = %s after clicking [Settings]", crumbs(m))

@@ -886,8 +886,7 @@ func TestTaskWheelScrollsPaneWithoutMovingSelection(t *testing.T) {
 	f.send(dataChangedMsg{})
 	f.send(tea.WindowSizeMsg{Width: 120, Height: 20})
 	ts := f.task()
-	f.view()
-	x, y := zonePos(t, f.m.env.zones, paneZone)
+	x, y := zonePos(t, f.m, paneZone)
 	f.send(tea.MouseWheelMsg{X: x + 2, Y: y + 2, Button: tea.MouseWheelDown})
 	f.send(tea.MouseWheelMsg{X: x + 2, Y: y + 2, Button: tea.MouseWheelDown})
 	v := f.view()
@@ -1166,5 +1165,19 @@ func TestTaskHelpListsItsKeys(t *testing.T) {
 		if n != tt.wantNum {
 			t.Errorf("focus %d: %d bindings, want %d", tt.focus, n, tt.wantNum)
 		}
+	}
+}
+
+func TestTaskLongSummaryStaysOnOneLine(t *testing.T) {
+	f := newBoardFixture(t, todo)
+	long := "BEGIN " + strings.Repeat("word ", 30) + "END"
+	cur := f.stored(t, "PROJ-1").Task
+	if _, err := f.svc.UpdateTask("PROJ-1", tracker.TaskUpdate{Summary: long, Status: cur.Status, BaseUpdatedAt: cur.UpdatedAt}); err != nil {
+		t.Fatal(err)
+	}
+	f.openTask(t, "PROJ-1")
+	v := f.view()
+	if !strings.Contains(v, "END") || strings.Contains(v, "BEGIN") {
+		t.Errorf("the summary field should show the end of the summary, where the cursor is, and only that:\n%s", v)
 	}
 }

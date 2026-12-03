@@ -320,7 +320,7 @@ What happens when several copies of the app (or other processes using `tracker`)
   - **Cancel** keeps the unsaved draft, so the next save asks again.
 - **Live refresh:** the UI listens to `Watch` and reloads the current screen when data changes, keeping the selection on the same project or task ID. If that item is gone, the selection keeps its index, clamped to the list.
   - In the task view, links and comments refresh. A draft with unsaved changes is kept, and a "changed in another window" note appears if the summary, description or status changed elsewhere. Without unsaved changes, the fields show the stored values.
-  - If the open task or project was deleted elsewhere, a message is shown and the app goes back one screen.
+  - If the open task or project was deleted elsewhere, a message is shown and the app goes back one screen. It keeps going back past every screen whose data is gone, so a task view whose whole project was deleted returns to Projects.
 - **Settings:** stored in the database, and the last writer wins. The settings screen refreshes on `Watch` like the other screens.
 - **Limit:** edits made outside `tracker`, for example in the `sqlite3` shell, can't corrupt the database, because SQLite locks it. They do bypass validation, and invalid rows show up as load errors that name the row.
 

@@ -85,9 +85,8 @@ func (f *fixture) columns(t *testing.T) string {
 // press and release the left button at the top-left cell of each zone.
 func (f *fixture) drag(t *testing.T, fromZone, toZone string) {
 	t.Helper()
-	f.m.View()
-	x, y := zonePos(t, f.m.env.zones, fromZone)
-	tx, ty := zonePos(t, f.m.env.zones, toZone)
+	x, y := zonePos(t, f.m, fromZone)
+	tx, ty := zonePos(t, f.m, toZone)
 	f.send(tea.MouseClickMsg{X: x + 1, Y: y + 1, Button: tea.MouseLeft})
 	f.send(tea.MouseReleaseMsg{X: tx + 1, Y: ty + 1, Button: tea.MouseLeft})
 }
@@ -342,8 +341,7 @@ func TestBoardMouseDragAndDrop(t *testing.T) {
 	}
 
 	// Released outside the board: nothing moves.
-	f.m.View()
-	x, y := zonePos(t, f.m.env.zones, cardZone("PROJ-3"))
+	x, y := zonePos(t, f.m, cardZone("PROJ-3"))
 	f.send(tea.MouseClickMsg{X: x + 1, Y: y + 1, Button: tea.MouseLeft})
 	f.send(tea.MouseReleaseMsg{X: 0, Y: 0, Button: tea.MouseLeft})
 	if got, want := f.columns(t), "todo: in_progress:PROJ-1,PROJ-3 in_review:PROJ-2 done:"; got != want {
@@ -354,7 +352,7 @@ func TestBoardMouseDragAndDrop(t *testing.T) {
 	}
 
 	// A release without a press on a card does nothing.
-	tx, ty := zonePos(t, f.m.env.zones, columnZone(done))
+	tx, ty := zonePos(t, f.m, columnZone(done))
 	f.send(tea.MouseReleaseMsg{X: tx + 1, Y: ty + 1, Button: tea.MouseLeft})
 	if got, want := f.columns(t), "todo: in_progress:PROJ-1,PROJ-3 in_review:PROJ-2 done:"; got != want {
 		t.Errorf("a stray release moved a card: %s", got)
@@ -450,8 +448,7 @@ func TestBoardNewTask(t *testing.T) {
 
 func TestBoardNewTaskWithPlusButton(t *testing.T) {
 	f := newBoardFixture(t)
-	f.m.View()
-	x, y := zonePos(t, f.m.env.zones, addZone(done))
+	x, y := zonePos(t, f.m, addZone(done))
 	f.send(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	if f.m.dialog == nil || !strings.Contains(f.m.dialog.title, "Done") {
 		t.Fatalf("dialog = %v, want the new task form for Done", f.m.dialog)
@@ -677,8 +674,7 @@ func TestBoardReloadAfterWheelShowsSelectionInNewColumn(t *testing.T) {
 	}
 	f := newBoardFixture(t, sts...)
 	f.send(tea.WindowSizeMsg{Width: 80, Height: 24})
-	f.m.View()
-	x, y := zonePos(t, f.m.env.zones, columnZone(todo))
+	x, y := zonePos(t, f.m, columnZone(todo))
 	f.send(tea.MouseWheelMsg{X: x + 1, Y: y + 3, Button: tea.MouseWheelDown})
 	if !f.board().wheelScroll {
 		t.Fatal("the wheel over the selected column didn't scroll it")
@@ -697,9 +693,8 @@ func TestBoardReloadAfterWheelShowsSelectionInNewColumn(t *testing.T) {
 func TestBoardStalePressDoesNotMoveCard(t *testing.T) {
 	// The release of a press can go elsewhere: here to the task view, opened while the button was down.
 	f := newBoardFixture(t, todo, todo)
-	f.m.View()
-	x, y := zonePos(t, f.m.env.zones, cardZone("PROJ-1"))
-	dx, dy := zonePos(t, f.m.env.zones, columnZone(done))
+	x, y := zonePos(t, f.m, cardZone("PROJ-1"))
+	dx, dy := zonePos(t, f.m, columnZone(done))
 	f.send(tea.MouseClickMsg{X: x + 1, Y: y + 1, Button: tea.MouseLeft})
 	f.send(keyEnter)
 	f.send(tea.MouseReleaseMsg{X: x + 1, Y: y + 1, Button: tea.MouseLeft})
@@ -729,9 +724,8 @@ func TestBoardStalePressDoesNotMoveCard(t *testing.T) {
 
 func TestBoardRightClickOnCardDoesNothing(t *testing.T) {
 	f := newBoardFixture(t, todo, todo)
-	f.m.View()
-	x, y := zonePos(t, f.m.env.zones, cardZone("PROJ-2"))
-	tx, ty := zonePos(t, f.m.env.zones, columnZone(done))
+	x, y := zonePos(t, f.m, cardZone("PROJ-2"))
+	tx, ty := zonePos(t, f.m, columnZone(done))
 	for range 2 {
 		f.send(tea.MouseClickMsg{X: x + 1, Y: y + 1, Button: tea.MouseRight})
 		f.send(tea.MouseReleaseMsg{X: x + 1, Y: y + 1, Button: tea.MouseRight})
@@ -760,8 +754,7 @@ func TestBoardMouseDropInSameColumn(t *testing.T) {
 
 func TestBoardWheelScrollsWithoutMovingSelection(t *testing.T) {
 	f := tallBoard(t, 10)
-	f.m.View()
-	x, y := zonePos(t, f.m.env.zones, columnZone(todo))
+	x, y := zonePos(t, f.m, columnZone(todo))
 	for range 20 {
 		f.send(tea.MouseWheelMsg{X: x + 1, Y: y + 3, Button: tea.MouseWheelDown})
 	}
@@ -775,7 +768,7 @@ func TestBoardWheelScrollsWithoutMovingSelection(t *testing.T) {
 
 	// The wheel over another column leaves this one alone.
 	off := f.board().offsets[0]
-	ox, oy := zonePos(t, f.m.env.zones, columnZone(done))
+	ox, oy := zonePos(t, f.m, columnZone(done))
 	f.send(tea.MouseWheelMsg{X: ox + 1, Y: oy + 3, Button: tea.MouseWheelUp})
 	f.view()
 	if got := f.board().offsets[0]; got != off {
