@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"image/color"
+
 	"charm.land/bubbles/v2/help"
 	"charm.land/lipgloss/v2"
 )
@@ -46,7 +48,7 @@ type styles struct {
 
 func newStyles(isDark bool) styles {
 	ld := lipgloss.LightDark(isDark)
-	accent := ld(lipgloss.Color("#5A4FCF"), lipgloss.Color("#9D8CFF"))
+	accent := ld(lipgloss.Color("#047857"), lipgloss.Color("#34D399"))
 	onAccent := ld(lipgloss.Color("#FFFFFF"), lipgloss.Color("#1A1A1A"))
 	text := ld(lipgloss.Color("#1A1A1A"), lipgloss.Color("#E6E6E6"))
 	subtle := ld(lipgloss.Color("#6B6B6B"), lipgloss.Color("#8A8A8A"))
@@ -54,6 +56,8 @@ func newStyles(isDark bool) styles {
 	red := ld(lipgloss.Color("#C62828"), lipgloss.Color("#FF6B6B"))
 	green := ld(lipgloss.Color("#2E7D32"), lipgloss.Color("#7CD992"))
 	bannerBg := ld(lipgloss.Color("#FFF3C4"), lipgloss.Color("#4A3F00"))
+	// Brighter than subtle on dark backgrounds so the help stays readable on lighter dark themes (e.g. #282828).
+	helpDesc := ld(lipgloss.Color("#6B6B6B"), lipgloss.Color("#A0A0A0"))
 
 	base := lipgloss.NewStyle().Foreground(text)
 	chip := lipgloss.NewStyle().Padding(0, 1)
@@ -96,6 +100,23 @@ func newStyles(isDark bool) styles {
 		option:         chip.Foreground(subtle),
 		optionSelected: chip.Bold(true).Foreground(onAccent).Background(accent),
 
-		help: help.DefaultStyles(isDark),
+		help: helpStyles(text, helpDesc, faint),
+	}
+}
+
+// helpStyles colors the key help from the app's palette. The Bubbles defaults are too faint to read, especially on a
+// dark background.
+func helpStyles(text, subtle, faint color.Color) help.Styles {
+	key := lipgloss.NewStyle().Bold(true).Foreground(text)
+	desc := lipgloss.NewStyle().Foreground(subtle)
+	sep := lipgloss.NewStyle().Foreground(faint)
+	return help.Styles{
+		ShortKey:       key,
+		ShortDesc:      desc,
+		ShortSeparator: sep,
+		Ellipsis:       sep,
+		FullKey:        key,
+		FullDesc:       desc,
+		FullSeparator:  sep,
 	}
 }
