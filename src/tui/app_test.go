@@ -344,9 +344,9 @@ func TestEscGoesBack(t *testing.T) {
 	m := newTestModel(t, Deps{})
 	board := &fakeScreen{kind: kindBoard, crumb: "PROJ"}
 	task := &fakeScreen{kind: kindTask, crumb: "PROJ-1", text: true}
-	linked := &fakeScreen{kind: kindTask, crumb: "PROJ-2"}
+	settings := &fakeScreen{kind: kindSettings, crumb: "Settings"}
 	stackOf(m, board, task)
-	m.push(linked) // opening a linked task adds it on top
+	m.push(settings) // s opens Settings on top
 
 	m.Update(keyEsc)
 	if m.top() != task || task.reloads != 1 {

@@ -357,6 +357,24 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
 - Check every screen with both the keyboard and the mouse.
 - Bring `SPEC.md` and `README.md` up to date with anything that drifted.
 
+### M12 — Linked tasks replace the task view (done)
+- **Model:** Opus 5.5, `medium`. A small change to navigation in the task view.
+- **Problem:** following links stacked one task view per task, so `esc` had to go back through every task visited.
+- **Change:** opening a linked task replaces the current task view instead of adding it on top, so `esc` from any task returns to the board. The root gets a `replace` next to `push` in the `host` interface.
+- **Unsaved changes:** opening a link from a task with unsaved changes asks "Save changes to PROJ-1?" with [Save] [Discard] [Cancel], and [Cancel] has focus. Save saves as `ctrl+s` does and then opens the linked task. If the save doesn't happen (empty summary, or the conflict dialog), the current task stays open.
+- **Spec:** SPEC 8 navigation and the Task section describe the new behavior.
+- **Supersedes** (those entries are left as written):
+  - A8: "Opening a linked task adds it on top." It now replaces the task view.
+  - A10: "Discarding unsaved changes asks y/n." That still holds for leaving and quitting, but opening a linked task asks [Save] [Discard] [Cancel].
+  - M10 test: "opening a linked task adds it on top, and `esc` returns." It is replaced by the first test below.
+- **Tests:**
+  - following links keeps one task view, and `esc` returns to the board, with keys and the mouse
+  - the save question: Save saves and opens the linked task, Discard drops the draft and opens it, Cancel stays with the draft
+  - Save with an empty summary or a conflict stays on the current task
+  - Save or Discard after the linked task was deleted elsewhere stays on the current task and says why
+  - the current task deleted elsewhere while the question is open closes the question and returns to the board
+  - if the task can't be read back right after Save because it is gone, the app returns to the board and the linked task doesn't replace it
+
 ## 6. Acceptance checks (SPEC 12)
 
 | # | How it's checked | Notes |

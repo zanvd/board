@@ -539,13 +539,12 @@ func TestTaskQuittingWithUnsavedChangesAsks(t *testing.T) {
 func TestTaskOpenLinkedTask(t *testing.T) {
 	f := newTaskFixture(t, todo, todo, todo)
 	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
-	f.link(t, "PROJ-1", tracker.LinkRelated, "PROJ-3")
+	f.link(t, "PROJ-2", tracker.LinkRelated, "PROJ-3")
 	f.send(dataChangedMsg{})
-	ts := f.task()
 
 	f.send(keyEnter) // the first link: Blocks PROJ-2
-	if crumbs(f.m) != "Projects > PROJ > PROJ-1 > PROJ-2" {
-		t.Fatalf("stack = %s, want PROJ-2 on top of PROJ-1", crumbs(f.m))
+	if crumbs(f.m) != "Projects > PROJ > PROJ-2" {
+		t.Fatalf("stack = %s, want PROJ-2 in place of PROJ-1", crumbs(f.m))
 	}
 	if v := f.view(); !strings.Contains(v, "Blocked by  PROJ-1") {
 		t.Errorf("PROJ-2 doesn't show the inverse link:\n%s", v)
@@ -553,20 +552,164 @@ func TestTaskOpenLinkedTask(t *testing.T) {
 	if f.task().focus != focusPane {
 		t.Error("the linked task didn't open with focus on the right pane")
 	}
-	f.send(keyEsc)
-	if f.m.top() != ts {
-		t.Fatalf("esc: stack = %s, want back on PROJ-1", crumbs(f.m))
-	}
 
 	// With the mouse: a click selects a link, and a click on the selected link opens it.
+	ts := f.task()
 	f.click(t, linkZone(tracker.LinkRelated, "PROJ-3"))
 	if f.m.top() != ts || f.selectedItem() != linkZone(tracker.LinkRelated, "PROJ-3") {
 		t.Fatalf("first click: stack %s, selected %q", crumbs(f.m), f.selectedItem())
 	}
 	f.click(t, linkZone(tracker.LinkRelated, "PROJ-3"))
-	if crumbs(f.m) != "Projects > PROJ > PROJ-1 > PROJ-3" {
+	if crumbs(f.m) != "Projects > PROJ > PROJ-3" {
 		t.Errorf("second click: stack = %s, want PROJ-3 open", crumbs(f.m))
 	}
+
+	// However many tasks were visited, esc goes back to the board.
+	f.send(keyEsc)
+	if f.m.top().Kind() != kindBoard {
+		t.Errorf("esc: stack = %s, want the board", crumbs(f.m))
+	}
+}
+
+func TestTaskOpenLinkedTaskWithUnsavedChangesAsks(t *testing.T) {
+	// setup opens PROJ-1, which blocks PROJ-2, adds "!" to its summary, and presses enter on the link.
+	setup := func(t *testing.T) (*fixture, *taskScreen) {
+		f := newTaskFixture(t, todo, todo)
+		f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
+		f.send(dataChangedMsg{})
+		ts := f.task()
+		ts.setFocus(focusSummary)
+		f.typeKeys("!")
+		ts.setFocus(focusPane)
+		f.send(keyEnter)
+		d := f.m.dialog
+		if d == nil || d.title != "Save changes to PROJ-1?" {
+			t.Fatalf("dialog = %v, want the save question", d)
+		}
+		if b, _ := d.focusedButton(); b.label != "Cancel" {
+			t.Errorf("focus on %q, want Cancel", b.label)
+		}
+		return f, ts
+	}
+
+	t.Run("save", func(t *testing.T) {
+		f, _ := setup(t)
+		f.send(dialogButtonMsg{label: "Save"})
+		if got := f.stored(t, "PROJ-1").Task.Summary; got != "Summary 1!" {
+			t.Errorf("stored summary %q, want the draft saved", got)
+		}
+		if f.m.dialog != nil || crumbs(f.m) != "Projects > PROJ > PROJ-2" {
+			t.Errorf("stack = %s, dialog %v; want PROJ-2 in place of PROJ-1", crumbs(f.m), f.m.dialog != nil)
+		}
+	})
+	t.Run("discard", func(t *testing.T) {
+		f, _ := setup(t)
+		f.send(dialogButtonMsg{label: "Discard"})
+		if got := f.stored(t, "PROJ-1").Task.Summary; got != "Summary 1" {
+			t.Errorf("stored summary %q, want the draft dropped", got)
+		}
+		if f.m.dialog != nil || crumbs(f.m) != "Projects > PROJ > PROJ-2" {
+			t.Errorf("stack = %s, dialog %v; want PROJ-2 in place of PROJ-1", crumbs(f.m), f.m.dialog != nil)
+		}
+	})
+	t.Run("cancel", func(t *testing.T) {
+		f, ts := setup(t)
+		f.send(keyEnter) // [Cancel] has focus
+		if f.m.dialog != nil || f.m.top() != ts || ts.summary.Value() != "Summary 1!" {
+			t.Errorf("stack %s, summary %q; want to stay with the draft", crumbs(f.m), ts.summary.Value())
+		}
+	})
+	t.Run("save with an empty summary stays", func(t *testing.T) {
+		f, ts := setup(t)
+		f.send(keyEsc)
+		ts.summary.SetValue("  ")
+		f.send(keyEnter)
+		f.send(dialogButtonMsg{label: "Save"})
+		if f.m.top() != ts || ts.focus != focusSummary || !strings.Contains(f.m.status, "Not saved") {
+			t.Errorf("stack %s, focus %v, status %q; want PROJ-1 with focus on its summary",
+				crumbs(f.m), ts.focus, f.m.status)
+		}
+	})
+	t.Run("save with a conflict stays", func(t *testing.T) {
+		f, ts := setup(t)
+		f.send(keyEsc)
+		f.updateElsewhere(t, "PROJ-1", func(u *tracker.TaskUpdate) { u.Description = "theirs" })
+		f.send(keyEnter)
+		f.send(dialogButtonMsg{label: "Save"})
+		if f.m.top() != ts || f.m.dialog == nil || f.m.dialog.title != "PROJ-1 changed in another window" {
+			t.Errorf("stack %s, dialog %v; want PROJ-1 with the conflict dialog", crumbs(f.m), f.m.dialog)
+		}
+	})
+}
+
+func TestTaskSaveQuestionWhenATaskIsDeletedElsewhere(t *testing.T) {
+	// setup opens PROJ-1, which blocks PROJ-2, adds "!" to its summary, and asks to open PROJ-2.
+	setup := func(t *testing.T) (*fixture, *taskScreen) {
+		f := newTaskFixture(t, todo, todo)
+		f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
+		f.send(dataChangedMsg{})
+		ts := f.task()
+		ts.setFocus(focusSummary)
+		f.typeKeys("!")
+		ts.setFocus(focusPane)
+		f.send(keyEnter)
+		if f.m.dialog == nil || f.m.dialog.title != "Save changes to PROJ-1?" {
+			t.Fatalf("dialog = %v, want the save question", f.m.dialog)
+		}
+		return f, ts
+	}
+
+	for _, button := range []string{"Save", "Discard"} {
+		t.Run(button+" after the linked task is gone", func(t *testing.T) {
+			f, ts := setup(t)
+			if err := f.svc.DeleteTask("PROJ-2"); err != nil {
+				t.Fatal(err)
+			}
+			f.send(dialogButtonMsg{label: button})
+			if f.m.dialog != nil || f.m.top() != ts {
+				t.Fatalf("stack = %s, dialog %v; want PROJ-1 still open", crumbs(f.m), f.m.dialog != nil)
+			}
+			if !strings.Contains(f.m.status, "PROJ-2 no longer exists") {
+				t.Errorf("status = %q", f.m.status)
+			}
+			want := map[string]string{"Save": "Summary 1!", "Discard": "Summary 1"}[button]
+			if got := f.stored(t, "PROJ-1").Task.Summary; got != want {
+				t.Errorf("stored summary %q, want %q", got, want)
+			}
+		})
+	}
+
+	t.Run("this task is deleted while the question is open", func(t *testing.T) {
+		f, _ := setup(t)
+		if err := f.svc.DeleteTask("PROJ-1"); err != nil {
+			t.Fatal(err)
+		}
+		f.send(dataChangedMsg{})
+		if f.m.dialog != nil || f.m.top().Kind() != kindBoard {
+			t.Errorf("stack = %s, dialog %v; want the board without the question", crumbs(f.m), f.m.dialog != nil)
+		}
+	})
+
+	t.Run("this task is gone right after saving", func(t *testing.T) {
+		// The save succeeds, but reading PROJ-1 back finds it gone, as if another window deleted it in between. The
+		// root goes back to the board, and the linked task must not replace the board.
+		f, ts := setup(t)
+		saved := false
+		f.store.FailOn(func(op, _ string) error {
+			if op == "SaveTask" {
+				saved = true
+			}
+			if saved && op == "LoadTasks" && f.m.top() == ts {
+				return fmt.Errorf("task PROJ-1: %w", tracker.ErrNotFound)
+			}
+			return nil
+		})
+		f.send(dialogButtonMsg{label: "Save"})
+		f.store.FailOn(nil)
+		if crumbs(f.m) != "Projects > PROJ" {
+			t.Errorf("stack = %s, want the board", crumbs(f.m))
+		}
+	})
 }
 
 func TestTaskOpenLinkedTaskDeletedElsewhere(t *testing.T) {

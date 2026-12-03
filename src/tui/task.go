@@ -421,18 +421,55 @@ func (t *taskScreen) open(it paneItem) tea.Cmd {
 	return t.editComment(it.comment)
 }
 
-// openLink opens the linked task on top of this one.
+// openLink opens the linked task in place of this one, so going back returns to the board instead of through every
+// task visited. With unsaved changes it asks first: [Save] [Discard] [Cancel].
 func (t *taskScreen) openLink(id string) tea.Cmd {
-	s := newTaskScreen(t.env, id, false)
-	if err := s.Reload(); err != nil {
+	// Check the linked task exists before asking anything about this one.
+	if _, err := t.loadTask(id); err != nil {
 		return t.failed(err, "task "+id)
 	}
-	t.env.host.push(s)
+	if !t.Unsaved() {
+		return t.replaceWith(id)
+	}
+	d := newDialog(t.env, "Save changes to "+t.id+"?")
+	d.text = "Opening " + id + " closes " + t.id + ". Discard drops your changes. Cancel stays here."
+	d.buttons = []button{{label: "Save"}, {label: "Discard"}, {label: "Cancel", cancel: true}}
+	d.onSubmit = func(r dialogResult) (tea.Cmd, error) {
+		if r.button == "Discard" {
+			return t.replaceWith(id), nil
+		}
+		// If the save doesn't happen (empty summary, conflict), this task stays open with the reason shown.
+		return t.saveThen(func() tea.Cmd { return t.replaceWith(id) }), nil
+	}
+	// [Cancel] has focus, so an accidental enter changes nothing.
+	d.setFocus(len(d.buttons) - 1)
+	return t.env.host.openDialog(d)
+}
+
+// loadTask builds a task view for id with its data loaded.
+func (t *taskScreen) loadTask(id string) (*taskScreen, error) {
+	s := newTaskScreen(t.env, id, false)
+	return s, s.Reload()
+}
+
+// replaceWith shows task id in place of this one. It loads the task again, because a dialog may have been open since
+// openLink checked it.
+func (t *taskScreen) replaceWith(id string) tea.Cmd {
+	s, err := t.loadTask(id)
+	if err != nil {
+		return t.failed(err, "task "+id)
+	}
+	t.env.host.replace(s)
 	return s.Init()
 }
 
 // save writes the draft. If the task changed elsewhere since the draft's base was loaded, it asks what to do.
 func (t *taskScreen) save() tea.Cmd {
+	return t.saveThen(nil)
+}
+
+// saveThen saves like save, and runs next only if the draft was saved.
+func (t *taskScreen) saveThen(next func() tea.Cmd) tea.Cmd {
 	if !t.Unsaved() {
 		// The edits were undone after the task changed elsewhere, so the fields may still show the old values. They
 		// take the stored ones instead of offering to overwrite them.
@@ -452,7 +489,13 @@ func (t *taskScreen) save() tea.Cmd {
 	case err != nil:
 		return t.failed(err, "task "+t.id)
 	}
-	return t.saved(saved)
+	cmd, ok := t.saved(saved)
+	// If the task couldn't be read back, the root has already handled it (for a task deleted elsewhere, by closing
+	// this view), so whatever next would replace is no longer this screen.
+	if ok && next != nil {
+		cmd = tea.Batch(cmd, next())
+	}
+	return cmd
 }
 
 // update saves the draft over the stored version whose UpdatedAt is base.
@@ -466,13 +509,14 @@ func (t *taskScreen) update(base time.Time) (tracker.Task, error) {
 	})
 }
 
-// saved makes the saved task the draft's new base, and refreshes the links and comments too.
-func (t *taskScreen) saved(task tracker.Task) tea.Cmd {
+// saved makes the saved task the draft's new base, and refreshes the links and comments too. ok is false if the task
+// couldn't be read back; the root then shows why, and goes back if the task is gone.
+func (t *taskScreen) saved(task tracker.Task) (cmd tea.Cmd, ok bool) {
 	t.resetDraft(task)
 	if err := t.Reload(); err != nil {
-		return t.env.host.reload()
+		return t.env.host.reload(), false
 	}
-	return t.env.host.setStatus("Saved "+t.id, false)
+	return t.env.host.setStatus("Saved "+t.id, false), true
 }
 
 // askConflict offers [Overwrite] [Reload] [Cancel] for a draft whose task changed elsewhere. Cancel keeps the draft
@@ -506,7 +550,8 @@ func (t *taskScreen) overwrite() (tea.Cmd, error) {
 	if err != nil {
 		return t.dialogFailed(err)
 	}
-	return t.saved(saved), nil
+	cmd, _ := t.saved(saved)
+	return cmd, nil
 }
 
 // discard drops the draft and shows the stored task.

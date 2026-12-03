@@ -356,14 +356,14 @@ What happens when several copies of the app (or other processes using `tracker`)
 ```
 start ──► Projects ──► Board ──► Task
              ▲  │                 │
-             │  └──► Settings     └─ links jump to other tasks
+             │  └──► Settings     └─ links replace it with another task
 ```
 
 The app always starts on Projects. There is no setup step.
 
 **Navigation.** Screens form a stack.
 - `esc` goes back one screen. On Projects it does nothing.
-- Opening a linked task adds it on top.
+- Opening a linked task replaces the current task view instead of adding it on top, so `esc` from any task goes back to the board.
 - The [Projects] tab returns to the start. [Board] returns to the current project's board, and is dimmed when no project is open. [Settings] or `s` opens Settings on top.
 - Every way of leaving a task view with unsaved changes asks first (see Task).
 
@@ -386,12 +386,13 @@ The app always starts on Projects. There is no setup step.
   - **Status:** 4 clickable chips.
   - **Description:** a multi-line textarea. `ctrl+e` opens it in an external editor (below).
 - **Right pane (scrollable):** one list with a cursor, links first, then comments.
-  - **Links:** resolved, showing the other task's summary and status. Selecting one opens that task. Removing a link doesn't ask.
+  - **Links:** resolved, showing the other task's summary and status. Selecting one opens that task in place of this one. Removing a link doesn't ask.
   - **Comments:** author, local time (`2006-01-02 15:04`), and "(edited)" when `updated_at` differs from `created_at`. The comment ID isn't shown. A click on the selected comment edits it. Removing a comment asks y/n.
 - **Focus:** `tab` moves Summary → Status → Description → right pane, and `shift+tab` goes back. An existing task opens with focus on the right pane, so the letter keys work right away. A task just created from the board opens with focus in Description.
 - **Saving:**
   - Summary, status and description are a draft, saved with `ctrl+s`.
   - Links and comments are saved straight away. They don't change the task's `updated_at`, so they never make the next save conflict.
+  - Opening a linked task with unsaved changes asks "Save changes to PROJ-1?" with [Save] [Discard] [Cancel], and [Cancel] has focus. Save saves as `ctrl+s` does and then opens the linked task. If the save doesn't happen (empty summary, or the conflict dialog), the current task stays open.
   - Leaving with unsaved changes asks "Discard unsaved changes?" (y/n). Quitting does too: `q` and `ctrl+c` ask "Discard unsaved changes and quit?", and another `ctrl+c` in that dialog quits anyway.
 - **External editor:**
   - The command is `$VISUAL`, then `$EDITOR`, then `vi`, split on spaces so that `code --wait` works.

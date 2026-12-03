@@ -55,6 +55,8 @@ type initScreen interface {
 // host is what a screen can ask of the root model.
 type host interface {
 	push(s screen)
+	// replace puts s in place of the screen on top.
+	replace(s screen)
 	back() tea.Cmd
 	openDialog(d *dialog) tea.Cmd
 	setStatus(text string, isErr bool) tea.Cmd

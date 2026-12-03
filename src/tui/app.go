@@ -254,6 +254,12 @@ func (m *Model) push(s screen) {
 	m.stack = append(m.stack, s)
 }
 
+// replace puts s in place of the screen on top, so that moving between tasks doesn't pile up screens to go back
+// through. The caller asks about unsaved changes first.
+func (m *Model) replace(s screen) {
+	m.stack[len(m.stack)-1] = s
+}
+
 // back closes the screen on top. On Projects it does nothing.
 func (m *Model) back() tea.Cmd {
 	return m.leaveTo(len(m.stack) - 2)

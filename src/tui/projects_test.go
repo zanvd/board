@@ -17,6 +17,7 @@ import (
 type fixture struct {
 	m        *Model
 	svc      *tracker.Service
+	store    *trackertest.Store
 	clock    *trackertest.Clock
 	settings mapSettings
 	checker  *fakeChecker
@@ -27,7 +28,8 @@ func newFixture(t *testing.T, projects ...string) *fixture {
 	t.Helper()
 	f := &fixture{settings: mapSettings{}, checker: &fakeChecker{}}
 	f.clock = trackertest.NewClock(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
-	f.svc = tracker.NewService(trackertest.NewStore(), f.clock)
+	f.store = trackertest.NewStore()
+	f.svc = tracker.NewService(f.store, f.clock)
 	for _, k := range projects {
 		if _, err := f.svc.CreateProject(k, "Name-"+k); err != nil {
 			t.Fatal(err)
