@@ -319,7 +319,7 @@ What happens when several copies of the app (or other processes using `tracker`)
   - **Reload** drops the draft and loads the stored task.
   - **Cancel** keeps the unsaved draft, so the next save asks again.
 - **Live refresh:** the UI listens to `Watch` and reloads the current screen when data changes, keeping the selection on the same project or task ID. If that item is gone, the selection keeps its index, clamped to the list.
-  - In the task view, links and comments refresh and the draft is kept. A "changed in another window" note appears if the summary, description or status changed elsewhere.
+  - In the task view, links and comments refresh. A draft with unsaved changes is kept, and a "changed in another window" note appears if the summary, description or status changed elsewhere. Without unsaved changes, the fields show the stored values.
   - If the open task or project was deleted elsewhere, a message is shown and the app goes back one screen.
 - **Settings:** stored in the database, and the last writer wins. The settings screen refreshes on `Watch` like the other screens.
 - **Limit:** edits made outside `tracker`, for example in the `sqlite3` shell, can't corrupt the database, because SQLite locks it. They do bypass validation, and invalid rows show up as load errors that name the row.
@@ -387,7 +387,7 @@ The app always starts on Projects. There is no setup step.
   - **Description:** a multi-line textarea. `ctrl+e` opens it in an external editor (below).
 - **Right pane (scrollable):** one list with a cursor, links first, then comments.
   - **Links:** resolved, showing the other task's summary and status. Selecting one opens that task. Removing a link doesn't ask.
-  - **Comments:** author, local time (`2006-01-02 15:04`), and "(edited)" when `updated_at` differs from `created_at`. The comment ID isn't shown. Removing a comment asks y/n.
+  - **Comments:** author, local time (`2006-01-02 15:04`), and "(edited)" when `updated_at` differs from `created_at`. The comment ID isn't shown. A click on the selected comment edits it. Removing a comment asks y/n.
 - **Focus:** `tab` moves Summary → Status → Description → right pane, and `shift+tab` goes back. An existing task opens with focus on the right pane, so the letter keys work right away. A task just created from the board opens with focus in Description.
 - **Saving:**
   - Summary, status and description are a draft, saved with `ctrl+s`.

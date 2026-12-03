@@ -40,6 +40,18 @@ type unsavedScreen interface {
 	Unsaved() bool
 }
 
+// restyler is implemented by screens with text fields, which keep their own copy of the light or dark styles. The root
+// calls it when the terminal reports its background.
+type restyler interface {
+	restyle()
+}
+
+// initScreen is implemented by screens with text fields. Init focuses the field that has focus and returns its cursor
+// blink. The root calls it when such a screen shows again, because the blink stops while another screen covers it.
+type initScreen interface {
+	Init() tea.Cmd
+}
+
 // host is what a screen can ask of the root model.
 type host interface {
 	push(s screen)

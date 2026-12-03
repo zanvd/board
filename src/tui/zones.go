@@ -8,8 +8,9 @@ import (
 // zones wraps the app's own bubblezone manager (not the package-global one), so each Model has separate click regions.
 //
 // Zone IDs follow one pattern per kind of element: tab:<name>, btn:<label>, field:<i>, opt:<field>:<i>, project:<key>,
-// setting:<row>, card:<id>, col:<status>, add:<status>, and later chip:<status>, link:<id>. Zones can nest:
-// a card's zone lies inside its column's.
+// setting:<row>, card:<id>, col:<status>, add:<status>, task:<field>, chip:<status>, link:<kind>:<id> (a task can be
+// linked twice with different kinds) and comment:<id>. Zones can nest: a card's zone lies inside its column's, and a
+// link's inside the task view's pane.
 type zones struct {
 	m *zone.Manager
 }

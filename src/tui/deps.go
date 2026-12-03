@@ -23,8 +23,9 @@ type Deps struct {
 	Changes  <-chan struct{} // signals commits by other connections; a nil channel turns live refresh off
 	Author   string
 	DBPath   string
-	DataDir  string
+	DataDir  string // the description's temp file goes here; without it the external editor is off
 	Version  string
+	Editor   EditorLauncher // nil turns the external editor off
 }
 
 // Run shows the UI until the user quits.

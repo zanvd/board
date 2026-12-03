@@ -96,6 +96,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.dialog != nil {
 			m.dialog.restyle()
 		}
+		for _, s := range m.stack {
+			if r, ok := s.(restyler); ok {
+				r.restyle()
+			}
+		}
 		return m, nil
 	case dataChangedMsg:
 		return m, tea.Batch(m.reload(), m.waitForChange())
@@ -273,7 +278,11 @@ func (m *Model) truncate(i int) tea.Cmd {
 		// A dialog belongs to the screen on top, which is gone.
 		m.dialog = nil
 	}
-	return m.reload()
+	cmd := m.reload()
+	if s, ok := m.top().(initScreen); ok {
+		cmd = tea.Batch(cmd, s.Init())
+	}
+	return cmd
 }
 
 // unsavedAbove reports whether a screen above index i has unsaved changes.

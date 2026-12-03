@@ -59,3 +59,24 @@ type columnDroppedMsg struct {
 
 // addClickedMsg is a click on a column's + button.
 type addClickedMsg struct{ status tracker.Status }
+
+// taskFieldClickedMsg is a click on the Summary or Description field of the task view, which focuses it.
+type taskFieldClickedMsg struct{ focus taskFocus }
+
+// chipClickedMsg is a click on a status chip of the task view.
+type chipClickedMsg struct{ status tracker.Status }
+
+// paneItemClickedMsg is a click on a link or comment in the task view's right pane. key is the item's zone ID.
+type paneItemClickedMsg struct{ key string }
+
+// paneClickedMsg is a click in the task view's right pane outside its items, which focuses the pane.
+type paneClickedMsg struct{}
+
+// editorDoneMsg reports how the external editor for task id's description ended. The temp file is already removed,
+// or removeErr says why it couldn't be. When err is set, text is empty and the draft stays as it was.
+type editorDoneMsg struct {
+	id        string
+	text      string
+	err       error
+	removeErr error
+}

@@ -94,6 +94,7 @@ func start(dir string, ui func(tui.Deps) error) error {
 		DBPath:   dbPath,
 		DataDir:  dir,
 		Version:  version.Version,
+		Editor:   tui.NewEditor(os.Getenv),
 	})
 }
 

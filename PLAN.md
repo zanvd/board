@@ -335,7 +335,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
   - the delete confirmation
   - a reload keeps the selection
 
-### M10 — Task view
+### M10 — Task view (done)
 - **Model:** Opus 5.5, `xhigh`. The most state in one place: draft, conflicts, live refresh, the external editor, focus.
 - **Layout and focus:** two panes, stacked when narrow. Summary input, status chips, Description textarea, the right-pane list (A11), initial focus (D8).
 - **Saving:** the draft and its unsaved-changes flag, `ctrl+s`, the conflict dialog (D5).

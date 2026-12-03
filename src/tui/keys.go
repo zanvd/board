@@ -57,6 +57,20 @@ type boardKeys struct {
 	Reload    key.Binding
 }
 
+type taskKeys struct {
+	Next        key.Binding // help text covers Prev too
+	Prev        key.Binding
+	StatusLeft  key.Binding // help text covers StatusRight too
+	StatusRight key.Binding
+	Save        key.Binding // works with any focus
+	Editor      key.Binding // works with any focus
+	AddLink     key.Binding // only when no text field has focus
+	AddComment  key.Binding // only when no text field has focus
+	Open        key.Binding // the rest work in the right pane only
+	Edit        key.Binding
+	Remove      key.Binding
+}
+
 type settingsKeys struct {
 	Toggle key.Binding
 }
@@ -67,6 +81,7 @@ var keys = struct {
 	list     listKeys
 	projects projectsKeys
 	board    boardKeys
+	task     taskKeys
 	settings settingsKeys
 }{
 	list: listKeys{
@@ -90,6 +105,19 @@ var keys = struct {
 		MoveDown:  key.NewBinding(key.WithKeys("shift+down", "J")),
 		Delete:    key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
 		Reload:    key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "reload")),
+	},
+	task: taskKeys{
+		Next:        key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab/shift+tab", "focus")),
+		Prev:        key.NewBinding(key.WithKeys("shift+tab")),
+		StatusLeft:  key.NewBinding(key.WithKeys("left"), key.WithHelp("←/→", "status")),
+		StatusRight: key.NewBinding(key.WithKeys("right")),
+		Save:        key.NewBinding(key.WithKeys("ctrl+s"), key.WithHelp("ctrl+s", "save")),
+		Editor:      key.NewBinding(key.WithKeys("ctrl+e"), key.WithHelp("ctrl+e", "description in $EDITOR")),
+		AddLink:     key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "add link")),
+		AddComment:  key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "add comment")),
+		Open:        key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open linked task")),
+		Edit:        key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit comment")),
+		Remove:      key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "remove")),
 	},
 	settings: settingsKeys{
 		Toggle: key.NewBinding(key.WithKeys("enter", "space"), key.WithHelp("enter/space", "toggle or check")),

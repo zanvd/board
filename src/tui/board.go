@@ -319,7 +319,7 @@ func (b *boardScreen) openTask(id string, created bool) tea.Cmd {
 		return b.failed(err, "task "+id)
 	}
 	b.env.host.push(s)
-	return nil
+	return s.Init()
 }
 
 // newTask asks for a summary, creates the task in the selected column and opens it, so there is never an unsaved
