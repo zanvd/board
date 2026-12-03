@@ -44,6 +44,19 @@ type projectsKeys struct {
 	Delete key.Binding
 }
 
+type boardKeys struct {
+	Left      key.Binding // help text covers Right too
+	Right     key.Binding
+	Open      key.Binding
+	New       key.Binding
+	MoveLeft  key.Binding // help text covers MoveRight too
+	MoveRight key.Binding
+	MoveUp    key.Binding // help text covers MoveDown too
+	MoveDown  key.Binding
+	Delete    key.Binding
+	Reload    key.Binding
+}
+
 type settingsKeys struct {
 	Toggle key.Binding
 }
@@ -53,6 +66,7 @@ var keys = struct {
 	dialog   dialogKeys
 	list     listKeys
 	projects projectsKeys
+	board    boardKeys
 	settings settingsKeys
 }{
 	list: listKeys{
@@ -64,6 +78,18 @@ var keys = struct {
 		New:    key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new")),
 		Rename: key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "rename")),
 		Delete: key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
+	},
+	board: boardKeys{
+		Left:      key.NewBinding(key.WithKeys("left", "h"), key.WithHelp("←/→", "column")),
+		Right:     key.NewBinding(key.WithKeys("right", "l")),
+		Open:      key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
+		New:       key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new task")),
+		MoveLeft:  key.NewBinding(key.WithKeys("shift+left", "H"), key.WithHelp("shift+←/→", "move to column")),
+		MoveRight: key.NewBinding(key.WithKeys("shift+right", "L")),
+		MoveUp:    key.NewBinding(key.WithKeys("shift+up", "K"), key.WithHelp("shift+↑/↓", "reorder")),
+		MoveDown:  key.NewBinding(key.WithKeys("shift+down", "J")),
+		Delete:    key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
+		Reload:    key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "reload")),
 	},
 	settings: settingsKeys{
 		Toggle: key.NewBinding(key.WithKeys("enter", "space"), key.WithHelp("enter/space", "toggle or check")),

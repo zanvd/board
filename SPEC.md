@@ -373,9 +373,10 @@ The app always starts on Projects. There is no setup step.
 - Deleting a project requires typing its key, because it removes the project and all its tasks permanently.
 
 **Board.**
-- 4 equal-width columns. Each header shows the label, the task count and a `+` button.
+- 4 equal-width columns. Each header shows the label, the task count and a `+` button. In a narrow column the label is cut off with `…`, never the count.
 - Cards show the ID and the summary wrapped to 2 lines, cut off with `…`.
-- Each column scrolls so the selected card stays visible.
+- An empty column shows "No tasks".
+- Each column scrolls so the selected card stays visible. When cards are scrolled out of view, a line under the visible cards counts them: `▲ n` above, `▼ n` below.
 - Deleting a task asks y/n.
 - Below 60 columns, a "terminal too small" message is shown instead.
 

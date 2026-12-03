@@ -1,6 +1,9 @@
 package tui
 
-import "board/update"
+import (
+	"board/tracker"
+	"board/update"
+)
 
 // dataChangedMsg means another connection committed to the database (sqlitestore.Watch).
 type dataChangedMsg struct{}
@@ -38,3 +41,21 @@ type projectClickedMsg struct{ key string }
 
 // settingClickedMsg is a click on an active row of Settings.
 type settingClickedMsg struct{ row settingRow }
+
+// cardPressedMsg is the left button going down on a board card. The release decides whether it was a click or a drag.
+type cardPressedMsg struct{ id string }
+
+// cardClickedMsg is a press and release on the same card.
+type cardClickedMsg struct{ id string }
+
+// cardDroppedMsg is card id dragged onto another card. It lands before that card.
+type cardDroppedMsg struct{ id, before string }
+
+// columnDroppedMsg is card id dragged onto a column outside its cards. It lands at the end of the column.
+type columnDroppedMsg struct {
+	id     string
+	status tracker.Status
+}
+
+// addClickedMsg is a click on a column's + button.
+type addClickedMsg struct{ status tracker.Status }

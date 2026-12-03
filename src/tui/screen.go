@@ -46,6 +46,8 @@ type host interface {
 	back() tea.Cmd
 	openDialog(d *dialog) tea.Cmd
 	setStatus(text string, isErr bool) tea.Cmd
+	// reload refreshes the screen on top, going back if its project or task is gone, and shows any error.
+	reload() tea.Cmd
 }
 
 // env is shared by the root model, its screens and its dialogs.

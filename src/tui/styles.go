@@ -24,6 +24,15 @@ type styles struct {
 	status   lipgloss.Style
 	banner   lipgloss.Style
 
+	colHeader         lipgloss.Style
+	colHeaderSelected lipgloss.Style
+	colRule           lipgloss.Style
+	addButton         lipgloss.Style
+	card              lipgloss.Style
+	cardSelected      lipgloss.Style
+	cardID            lipgloss.Style
+	cardIDSelected    lipgloss.Style
+
 	dialog         lipgloss.Style
 	label          lipgloss.Style
 	labelFocused   lipgloss.Style
@@ -48,6 +57,7 @@ func newStyles(isDark bool) styles {
 
 	base := lipgloss.NewStyle().Foreground(text)
 	chip := lipgloss.NewStyle().Padding(0, 1)
+	cardBox := base.Border(lipgloss.RoundedBorder()).Padding(0, 1)
 
 	return styles{
 		isDark: isDark,
@@ -65,6 +75,15 @@ func newStyles(isDark bool) styles {
 		errMsg:   lipgloss.NewStyle().Foreground(red),
 		status:   lipgloss.NewStyle().Foreground(green),
 		banner:   lipgloss.NewStyle().Foreground(text).Background(bannerBg).Padding(0, 1),
+
+		colHeader:         base.Bold(true),
+		colHeaderSelected: lipgloss.NewStyle().Bold(true).Foreground(accent),
+		colRule:           lipgloss.NewStyle().Foreground(faint),
+		addButton:         lipgloss.NewStyle().Bold(true).Foreground(accent),
+		card:              cardBox.BorderForeground(faint),
+		cardSelected:      cardBox.BorderForeground(accent),
+		cardID:            lipgloss.NewStyle().Foreground(subtle),
+		cardIDSelected:    lipgloss.NewStyle().Bold(true).Foreground(accent),
 
 		dialog: lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).

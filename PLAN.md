@@ -321,7 +321,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
   - each "Check now" outcome, with a fake checker
   - a reload keeps the selection (A17)
 
-### M9 — Board
+### M9 — Board (done)
 - **Model:** Opus 5.5, `high`. Column layout, per-column scrolling, and drag and drop.
 - **Layout:** column headers (label, count, `+`), cards, per-column scrolling, the "terminal too small" message (A12).
 - **Keys:** those in SPEC 8.3 with D3 applied, plus `n`, `d` and `r`.

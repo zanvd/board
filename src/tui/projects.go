@@ -134,7 +134,13 @@ func (p *projectsScreen) open() tea.Cmd {
 	if !ok {
 		return nil
 	}
-	p.env.host.push(newBoardScreen(p.env, it.Project.Key))
+	k := it.Project.Key
+	b := newBoardScreen(p.env, k)
+	if err := b.Reload(); err != nil {
+		// Most likely the project was deleted in another window; the reload drops it from the list.
+		return tea.Batch(p.env.host.setStatus(inlineError(err, "project "+k).Error(), true), p.env.host.reload())
+	}
+	p.env.host.push(b)
 	return nil
 }
 
