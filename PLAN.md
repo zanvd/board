@@ -1,6 +1,6 @@
 # board — Implementation plan
 
-This plan sets the order of work for building `board` as described in `SPEC.md`. The spec stays the source of truth. **The plan was approved on 2026-11-26, and its decisions and assumptions are now in `SPEC.md`. Milestones marked (done) are implemented.** Coding starts only when you ask, one milestone at a time.
+This plan sets the order of work for building `board` as described in `SPEC.md`. The spec stays the source of truth. **The plan was approved on 2026-11-26, and its decisions and assumptions are now in `SPEC.md`. Addendum A (section 7, the HTTP API) was approved on 2026-12-08. Milestones marked (done) are implemented.** Coding starts only when you ask, one milestone at a time.
 
 Written 2026-11-26. Toolchain: Go 1.27.1. The local module cache already has `charm.land/bubbletea/v2` v2.0.9, `charm.land/bubbles/v2` v2.2.1 and `charm.land/lipgloss/v2` v2.0.6.
 
@@ -388,6 +388,99 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
 | 7 | the database path appears in Settings; turning the startup check off survives a restart | M8 |
 | 8 | a plain `go build` binary exits with the "build with make" message | M0 |
 
-## 7. Next step
+## 7. Addendum A: HTTP API
 
-Ask for M0 when you want coding to begin. Until the repository has a tag, `make` builds get `dev` (while there are no commits) or a bare commit hash as `VERSION`, and the update check treats both like `dev` (D7).
+> **Status: approved 2026-12-08.** This section plans SPEC section 13. Its decisions are in `SPEC.md`, and the edits in SPEC 13.14 have been made to the earlier spec sections and `AGENTS.md`. Nothing in it is built until you ask for a milestone.
+
+The API is a second client of `tracker.Service`, next to the TUI. It is designed for two clients that come later: a web UI, which is a separate project, and an MCP server layered as MCP → API → service. It runs locally and has no authentication. What keeps that safe is that it listens only on a loopback IP, checks the `Host` and `Origin` headers, and keeps `GET` free of side effects (SPEC 13.3). It does not protect against other users of the same machine.
+
+### 7.1 Decisions
+
+| # | Decision | Why | SPEC |
+|---|---|---|---|
+| D10 | `board serve` is a subcommand of the same binary. It is a headless process with its own store and `Watch`, like one more terminal. | Section 5 already makes several processes on one database safe. The TUI keeps its current startup. | 13.2, 13.11 |
+| D11 | It listens only on a loopback IP literal, by default `127.0.0.1:7878`, and checks the bound address after listening. Hostnames, `localhost` included, are refused. | Without authentication, the network must not reach it. A hostname doesn't prove which address gets bound. | 13.2 |
+| D12 | Every request has its `Host` checked against loopback names, and its `Origin` (when sent) against loopback origins. Bodies must be `application/json`. `GET` never changes data or calls out, and every response has `nosniff`. | "No auth because it's local" holds only if web pages can't drive it. These checks stop DNS rebinding and cross-site requests. Browsers send no `Origin` on simple `GET`s, so those must be harmless. | 13.3 |
+| D13 | CORS allows any loopback origin, with no configuration, and exposes `Location`. | A web UI on a local dev server works out of the box. Local processes can reach the API anyway, so allowing them costs nothing. | 13.4 |
+| D14 | Versioned JSON under `/api/v1`, `snake_case`, RFC 3339 timestamps with nanoseconds, arrays never `null`, unknown request fields rejected. A malformed path value is a 404. A handler never reads again after a write. | Typos from people and agents fail loudly. Exact timestamps make `base_updated_at` round-trip. A read after a write can make a successful write look like a failure. | 13.5 |
+| D15 | Errors are `{error: {code, message}}`, with a fixed mapping from the tracker sentinels. A new `ErrCorrupt`, and `config.ErrInvalid`, tell bad stored data (500) apart from bad input (422). | An MCP server needs stable codes. Without `ErrCorrupt`, an invalid stored row would look like the caller's mistake. | 13.6, 13.9 |
+| D16 | `PATCH /tasks/{id}` takes optional fields plus a required `base_updated_at`, and is backed by a new `PatchTask` in `tracker`, which returns the task with resolved links. A conflict returns a `ConflictError` carrying the current task, which becomes `error.current`. Both are built in the same transaction. | An agent can change one field without resending a long description. Nobody overwrites an edit they haven't seen, and Overwrite and Reload work as in the TUI. One transaction means no read-back race. | 13.6, 13.8, 13.9 |
+| D17 | Moving a task is its own action (`POST /tasks/{id}/move`), with an optional `position` that defaults to the end of the column. | It maps one to one onto `MoveTask`, and to a drag in the web UI or a "move to done" tool. | 13.8 |
+| D18 | A comment can name its `author`. It defaults to the server's OS username. | Comments written by an agent can be told apart from the user's own. | 13.8, 13.9 |
+| D19 | `GET /tasks/{id}` returns everything about a task, including resolved links and comments. A listed link's `kind` and `id` are exactly what removing it takes, and the spec says what each kind means in words. | One call gives an agent the whole picture, and links round-trip without translation. A `parent` link added the wrong way round silently replaces a parent. | 13.7 |
+| D20 | Live updates are a Server-Sent Events stream with only `ready` and `changed`, fed by one `Watch`. The web UI keeps one stream per browser and shares it between tabs. | It matches how the TUI refreshes. `EventSource` reconnects by itself and needs no library on either side. Browsers allow only 6 HTTP/1.1 connections to the API, so a stream per tab would block every other request. | 13.10 |
+| D21 | `GET /projects/{key}`, `/settings`, `POST /update-check` and `GET /info` exist so the web UI can do everything the TUI does without hard-coding labels. | Parity with the TUI screens. | 13.7, 13.8 |
+| D22 | Only the standard library: `ServeMux` patterns, `encoding/json`, `log/slog`. | Go 1.22+ routing covers all of this. AGENTS.md asks for no new dependencies. | 13.11 |
+| D23 | When `Watch` stops, `board serve` shuts down and exits with 1. On a signal, it closes a gate that answers new requests with 503 and closes event streams, then shuts down the server, then waits up to 5 s more for every handler to return, then stops `Watch`, then closes the store. It exits with 1 if that wait runs out. | A server that silently stops sending updates is worse than one that stops. Streams never end on their own, so `Shutdown` would otherwise wait out its limit on every exit. When `Shutdown`'s limit runs out, `Close` drops connections but not their handlers, so without the wait a write could still be running when the store closes. The wait gets its own limit, not `Shutdown`'s context, because it only has work once that context has expired. A limit keeps a stuck handler from blocking exit forever, and SQLite rolls back a write cut short. | 13.2, 13.6 |
+| D24 | `POST /projects/{key}/tasks` takes optional `links`, created with the task in one transaction by `CreateTask`, which returns the task with resolved links. The link rules move into one helper shared with `AddLink`. A link to an unknown task is 422 there, not 404. | An agent can create a subtask or a blocked task in one call, and a bad link leaves no half-made task behind. One helper keeps the two ways of adding links from drifting apart. A 404 on this path would read as a missing project. | 13.8, 13.9 |
+
+### 7.2 Answered questions (2026-12-03)
+- **Q1 Port.** The default is `7878`, chosen on 2026-12-04. It stays clear of common dev-server ports (3000, 5173, 8000, 8080), and `-addr` and `ADDR` override it.
+- **Q2 OpenAPI.** Left out. The web UI and the MCP server are the only clients, and SPEC 13 is their contract (SPEC 13.12).
+- **Q3 Layering.** MCP server → HTTP API → `tracker.Service`. The MCP server needs `board serve` running.
+- **Q4 Web UI.** A separate project, mentioned only so the API takes it into account. It reaches the API from its own origin through CORS (D13), and `board serve` never serves its files.
+
+### 7.3 Notes for the MCP server
+These aren't part of this addendum. They record what the API was shaped for.
+- One tool per endpoint, more or less: list projects, get board, get task, create task, update task, move task, comment, link. Deletes are marked destructive, and deleting a project may be left out entirely.
+- Create task takes the new task's links, so "add a subtask of PROJ-7" is one call that either fully succeeds or creates nothing.
+- The MCP server writes comments with its own `author`, such as `claude`.
+- An update reads the task first and sends `base_updated_at`. On a 409 `conflict`, the agent looks at `error.current` and decides whether to apply its change again.
+- Tool descriptions take their status and link-kind values from `GET /info`, and describe each link kind with the sentences in SPEC 13.7.
+
+### 7.4 Milestones
+They follow on from M12 and use the same model guidance as section 5. Each ends with `make tidy fmt vet test` passing.
+
+#### M13 — Service groundwork
+- **Model:** Sonnet 5.5, `high`. The changes are small, but `PatchTask` takes over the conflict logic of `UpdateTask`, and the link rules move out of `AddLink`.
+- **tracker:**
+  - `Project(key)`
+  - `TaskPatch`, `PatchTask` returning `TaskDetail`, and `ConflictError`, with `UpdateTask` rewritten to call `PatchTask`
+  - `NewTask.Links` and `NewLink`, with `CreateTask` creating the links in its transaction and returning `TaskDetail`. The link rules move out of `AddLink` into one helper that both call. The TUI's one `CreateTask` call takes the result's `Task`.
+  - `ValidateAuthor`, used by `AddComment`
+  - `ErrCorrupt`, also wrapped by `resolveLinks`' unknown-target error
+- **sqlitestore:** load errors wrap `ErrCorrupt` and `ErrInvalid` together (`fmt.Errorf("…: %w: %w", …)`).
+- **Tests:** the tracker and sqlitestore items of SPEC 13.13. Every existing `UpdateTask`, `AddLink`, TUI and load-error test passes unchanged.
+- **Done when:** the TUI behaves exactly as before, and the new methods are covered.
+
+#### M14 — `httpapi` foundation, projects and board
+- **Model:** Opus 5.5, `high`. It sets the patterns every later endpoint copies, and the safety middleware has to be right.
+- **Files:**
+  - `httpapi/server.go`: `Deps`, `New`, the route table
+  - `guard.go`: the Host and Origin checks, CORS and preflight, Content-Type, the body limit, `nosniff`
+  - `router.go`: wraps `ServeMux` so its 404, 405 and redirects come out as JSON errors (SPEC 13.5)
+  - `errors.go`: the mapping of SPEC 13.6, written once as a table
+  - `paths.go`: path values that can't name anything become 404
+  - `jsonio.go`: strict decoding (unknown fields, trailing data, missing required fields) and encoding (`[]` and not `null`)
+  - `types.go`: the request and response types and their mapping from `tracker`
+  - `log.go`: request logging
+  - `info.go`, `projects.go`: info, the project endpoints and the board
+- **Tests:** safety, errors, `/info`, the project endpoints and the board (SPEC 13.13), using `httptest` on `trackertest`.
+- **Done when:** these endpoints work through `httptest`. Nothing is wired into `main` yet.
+
+#### M15 — Tasks, comments, links, settings, update check
+- **Model:** Sonnet 5.5, `high`. Endpoints that follow the M14 pattern. The conflict response needs care.
+- **Files:** `tasks.go`, `comments.go`, `links.go`, `settings.go`, `update.go` (`POST /update-check`) in `httpapi`.
+- **Tests:** the endpoint items of SPEC 13.13, including the conflict and overwrite round trip, creating a task with links (and a bad entry creating nothing), removing a listed link with its own `kind` and `id`, and author defaults. The update check uses a fake checker for newer, not configured, and an upstream error.
+- **Done when:** every endpoint in SPEC 13.8 except `/events` works through `httptest`.
+
+#### M16 — Events and `board serve`
+- **Model:** Opus 5.5, `high`. The broadcaster, streaming and shutdown order are concurrency code.
+- **Files:**
+  - `httpapi/gate.go`: the shutdown gate and request count, `Drain` and `Wait` (SPEC 13.2)
+  - `httpapi/events.go`: the broadcaster, closing every stream for `Drain`, and the SSE handler, which subscribes before it sends `ready`. The ping interval is an unexported field, so tests can shorten it.
+  - `cmd/board/main.go`:
+    - the `serve` subcommand and `-addr`
+    - `checkAddr`, which accepts only loopback IP literals, and the same check on the bound address
+    - `serve(ctx, …)`, which returns when `ctx` is cancelled or `Watch` stops
+    - `signal.NotifyContext`, only in `run`
+    - shutdown in this order: `Drain` (through `RegisterOnShutdown`), `Shutdown` with 5 s, `Close` if that runs out, `Wait` with a new 5 s context, `Watch` drained, store closed, exit 1 if `Wait` ran out
+  - `Makefile`: the `serve` target and the `ADDR` variable
+- **Tests:** the events, serve and shutdown gate items of SPEC 13.13, including the end-to-end test in `t.TempDir()`.
+- **Done when:** `make serve DATA_DIR=<scratch>` serves the API, a TUI on the same scratch database sees its changes and the other way round, and `ctrl+c` stops it at once, even with an event stream open.
+
+#### M17 — Docs and acceptance
+- **Model:** Opus 5.5, `high`. Driving the API, a TUI and a browser together and spotting what's wrong takes judgment more than code, as in M11.
+- **README:** an "API" section with how to start `board serve`, a short `curl` walkthrough, and a clear note that the API has no authentication. It listens only on loopback, is unsafe on a machine shared with other users, and must not be exposed through port forwarding, a proxy or a tunnel.
+- **Acceptance:** SPEC 13.13 checks 1–5 by hand, against a scratch `DATA_DIR`.
+- **Done when:** the acceptance checks pass, and `SPEC.md` and `README.md` match the code.

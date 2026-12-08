@@ -10,18 +10,18 @@ The application provides:
 - a **project selection** screen
 - a **board** that shows a project's tasks in columns
 - a **task view** for editing a task
+- an **HTTP API**, run with `board serve`, for a web UI, an MCP server and scripts (section 13)
 
 Requirements that shape the design:
 
-- Business logic is not tied to the UI. Another UI (for example a browser UI) or an API can be built later on the same core.
+- Business logic is not tied to the UI. The HTTP API is built on the same core as the TUI, and another UI can be too.
 - The app can run in several terminals at the same time on the same data.
 - Nothing is stored outside the board repository. The database and every file the app writes live in its gitignored `data/` folder.
 - Code is straightforward. Comments are used where the code isn't clear on its own.
 - All Go code lives under `src/`.
 
-Not in scope for this version:
+Not in scope for this version (13.12 lists what the API leaves out):
 
-- An HTTP/agent API, and anything only it needs (JSON tags, mapping errors to status codes). These are added together with the API.
 - Self-update. The app only reports that a newer release exists.
 - Links between tasks of different projects.
 - Changing a project's key.
@@ -78,8 +78,8 @@ The board has a fixed set of columns, in this order:
 ### Comment
 | Field | Rules |
 |---|---|
-| `id` | Integer assigned by the database when the comment is added. Unique across all comments and never reused. Internal only: the UI doesn't show it. |
-| `author` | The OS username of the person who wrote it. |
+| `id` | Integer assigned by the database when the comment is added. Unique across all comments and never reused. The TUI doesn't show it. The API exposes it, so a client can edit or delete the comment (13.7). |
+| `author` | In the TUI, the OS username of the person who wrote it. An API client may name another author (13.8). |
 | `created_at` | Set when the comment is added. |
 | `updated_at` | Equals `created_at` until the comment is edited. |
 | `body` | Multi-line text. Trailing whitespace is trimmed. Must not be empty. |
@@ -151,7 +151,7 @@ CREATE TABLE settings (
 - **Transactions:** a write transaction starts with `BEGIN IMMEDIATE`. It takes the write lock up front, so concurrent writers queue instead of failing partway through. A read transaction sees one consistent snapshot. With WAL, readers and the writer never block each other.
 - **All or nothing:** every change runs in one transaction, so a crash or an error never leaves part of it behind.
 - **Timestamps:** stored as RFC 3339 text in UTC, with nanoseconds (`time.RFC3339Nano`). The `updated_at` conflict check (4.3) then compares exact values after a round trip.
-- **Validation:** `tracker` checks the values (status, link kind, key and ID format) and exports its validators. `sqlitestore` runs them on every row it loads. A row that fails is an error that names the table and the row, such as `tasks row "PROJ-3": invalid status "doing"`, and wraps `ErrInvalid`. Data is never skipped silently. On load:
+- **Validation:** `tracker` checks the values (status, link kind, key and ID format) and exports its validators. `sqlitestore` runs them on every row it loads. A row that fails is an error that names the table and the row, such as `tasks row "PROJ-3": invalid status "doing"`, and wraps both `ErrCorrupt` and `ErrInvalid` (4.3). Data is never skipped silently. On load:
   - **projects:** key format, non-empty name, `next_task_number` ≥ 1
   - **tasks:** `id` is `<project_key>-<number>`, number ≥ 1, non-empty summary, valid status, rank ≥ 0, timestamps parse
   - **links:** a stored kind, target in the same project, not the task itself, at most one parent per task
@@ -204,13 +204,15 @@ board/
     update/               GitHub latest-release checker
     version/              Version and Repo, set at build time
     tui/                  Bubble Tea user interface
+    httpapi/              HTTP API for `board serve` (section 13)
 ```
 
-Dependency direction: `tui → tracker ← sqlitestore`.
-- `tracker` imports no other package from this module. It knows nothing about SQL, files or the terminal.
+Dependency direction: `tui → tracker ← sqlitestore`, and `httpapi → tracker`.
+- `tracker` imports no other package from this module. It knows nothing about SQL, files, the terminal or HTTP.
 - `sqlitestore` satisfies `config.Store` with plain string methods, so it doesn't import `config`.
+- `httpapi` imports `tracker`, `config` and `update`, like `tui`, and neither imports the other (13.11).
 - `main` wires the packages together.
-- Any other UI uses `tracker.Service` exactly as the TUI does.
+- Any other UI uses `tracker.Service` exactly as the TUI and `httpapi` do. Business logic stays in `tracker`.
 
 ### 4.2 Libraries
 
@@ -225,15 +227,20 @@ Dependency direction: `tui → tracker ← sqlitestore`.
 
 `modernc.org/sqlite` is pure Go. It needs no C compiler, so building and cross-compiling work with Go alone.
 
+The HTTP API uses only the standard library: `net/http`, `encoding/json`, `log/slog` and `os/signal` (13.11).
+
 ### 4.3 `tracker`
 
 **Types.**
 - `Status`: constants, `Statuses` (column order), `Label()`, `Valid()`
 - `Project`
 - `Task`, `Links{Parent string; Blocks, Related []string}`, `Comment`
+- `TaskDetail`: a task with its resolved links
+- `NewTask` with `Links []NewLink`, and `NewLink{Kind LinkKind; TaskID string}`
+- `TaskPatch{Summary, Description *string; Status *Status; BaseUpdatedAt time.Time}`
 - `FormatID(key, n)`, `ParseID(id) (key, n, err)`
 
-Types carry no struct tags.
+Types carry no struct tags. `httpapi` has its own JSON types and maps them (13.5).
 
 **Store interface** (defined in `tracker`, the package that uses it):
 ```go
@@ -257,7 +264,9 @@ type Tx interface {
 
 `DeleteProject`, `DeleteTask`, `UpdateComment` and `DeleteComment` return an error wrapping `ErrNotFound` when the row doesn't exist, in every `Store`. The service checks first and doesn't rely on this; the rule keeps the in-memory and SQLite stores identical.
 
-**Errors:** `ErrNotFound`, `ErrInvalid`, `ErrExists`, `ErrConflict`, `ErrCycle`, wrapped with context.
+**Errors:** `ErrNotFound`, `ErrInvalid`, `ErrExists`, `ErrConflict`, `ErrCycle`, `ErrCorrupt`, wrapped with context.
+- `ErrCorrupt` means invalid stored data, as opposed to invalid input. It is always wrapped together with `ErrInvalid`, so `errors.Is(err, ErrInvalid)` still holds. It is used by the load errors of 3.3 and by the "link to unknown task" error in `Task(id)`, which can only come from stored data (13.9).
+- `*ConflictError{Current TaskDetail}` wraps `ErrConflict`. `PatchTask` returns it with the stored task, built in the same transaction that found the conflict.
 
 **Service.** `Service{store Store; clock Clock}`, built with `NewService(store, clock)`.
 - `Clock` is an interface with `Now() time.Time`. `SystemClock{}` reads the real time, and tests pass a `trackertest.Clock`.
@@ -269,19 +278,21 @@ type Tx interface {
 | Area | Operation | Behavior |
 |---|---|---|
 | Projects | `ListProjects()` | Projects with task counts per status, sorted by key. |
+| | `Project(key)` | One project with its task counts per status. `ErrNotFound` if it doesn't exist. |
 | | `CreateProject(key, name)` | `ErrExists` if the key already exists. |
 | | `RenameProject(key, name)` | Changes the name only. |
 | | `DeleteProject(key)` | Removes the project and all its tasks. |
 | Tasks | `Board(key)` | The 4 columns, each sorted by (rank, number). |
-| | `Task(id)` | The task plus resolved links (kind, ID, summary and status of the other task), grouped as Parent, Children, Blocks, Blocked by, Related, each sorted by task number. Comments are sorted by ID. |
-| | `CreateTask(key, NewTask)` | Gets the next ID and is appended to the end of its column. |
-| | `UpdateTask(id, TaskUpdate)` | Applies summary, description and status onto the stored copy. If nothing differs, nothing is written and the stored task is returned, even when `BaseUpdatedAt` is out of date, since there is nothing to overwrite. Otherwise `ErrConflict` if the stored `updated_at` differs from the update's `BaseUpdatedAt`. A status change moves the task to the end of its new column and renumbers the old one. |
+| | `Task(id)` | The task plus resolved links (kind, ID, summary and status of the other task), grouped as Parent, Children, Blocks, Blocked by, Related, each sorted by task number. Comments are sorted by ID. A stored link to a task that isn't there wraps `ErrCorrupt`. |
+| | `CreateTask(key, NewTask)` | Gets the next ID and is appended to the end of its column. Creates `NewTask.Links` in the same transaction, in order, each with the rules of `AddLink` (13.8). If any link fails, nothing is created and the task number isn't used up. A link to an unknown task wraps `ErrInvalid` here, not `ErrNotFound`, so that `ErrNotFound` always means the project. Returns the `TaskDetail`. |
+| | `PatchTask(id, TaskPatch)` | Applies the non-`nil` fields onto the stored copy. If nothing differs, nothing is written and the stored task is returned, even when `BaseUpdatedAt` is out of date, since there is nothing to overwrite. Otherwise a `*ConflictError` if the stored `updated_at` differs from `BaseUpdatedAt`. A status change moves the task to the end of its new column and renumbers the old one. Returns the `TaskDetail`, built in the same transaction. |
+| | `UpdateTask(id, TaskUpdate)` | `PatchTask` with summary, description and status all set, so the two can't drift apart. Returns the `Task`, and an error that matches `ErrConflict` on a conflict. |
 | | `MoveTask(id, status, position)` | `position` is the task's final index in the target column, counted without the task and clamped to `[0, n]`. Renumbers the ranks of the affected columns. Only tasks whose rank changed are saved. A move to another column changes the status, so it sets `updated_at`; a reorder within the column doesn't. |
 | | `DeleteTask(id)` | Also removes references to the task from the project's other tasks. Children of a deleted task lose their parent. Renumbers the task's column. |
-| Comments | `AddComment(id, author, body)` | The store assigns the comment's ID. |
+| Comments | `AddComment(id, author, body)` | The store assigns the comment's ID. The author is trimmed and checked with the exported `ValidateAuthor`: it must not be empty or contain a line break (`ErrInvalid`). Loading doesn't check authors. |
 | | `EditComment(id, commentID, body)` | Sets the comment's `updated_at`. If the trimmed body is unchanged, nothing is written, so the comment doesn't show as edited. `ErrNotFound` if the task has no comment with that ID. |
 | | `DeleteComment(id, commentID)` | `ErrNotFound` if the task has no comment with that ID. |
-| Links | `AddLink(id, kind, otherID)` | Applies the rules in section 2. |
+| Links | `AddLink(id, kind, otherID)` | Applies the rules in section 2. The rules live in one unexported helper that works on the project's loaded tasks, shared with `CreateTask`. |
 | | `RemoveLink(id, kind, otherID)` | Removes the link from whichever task declares it. Takes any of the five kinds. `ErrNotFound` if there is no such link. |
 
 **Task numbering:** a new task gets the project's `next_task_number`, and the counter is incremented in the same transaction.
@@ -303,7 +314,8 @@ type Tx interface {
 - **Settings:** `GetSetting(key) (value string, ok bool, err error)` and `SetSetting(key, value) error` read and write the `settings` table. They satisfy `config.Store`.
 - **`Watch(ctx) (<-chan struct{}, error)`:**
   - Polls `PRAGMA data_version` on its own connection about every 500 ms.
-  - Sends a signal when the value changes, which means another connection committed. That can be another terminal, or this process's own writes, which is harmless.
+  - Sends a signal when the value changes, which means another connection committed. That can be another terminal, or this process's own writes, because `Watch` polls on a connection of its own.
+  - Signalling on its own writes makes the TUI reload once more, which is harmless. `board serve`'s live updates rely on it, so that web UI tabs see each other's changes (13.10).
   - SQLite has no change notifications across processes. `data_version` is its documented way to detect commits made by other connections.
   - Stops when `ctx` is cancelled.
 
@@ -445,13 +457,14 @@ Key bindings are defined once, and the help is generated from the same definitio
 
 ## 9. Entry point (`cmd/board`)
 
-1. Parse `-version` (prints the version and exits).
+1. Parse the arguments: `-version` (prints the version and exits), and the `serve` subcommand with its `-addr` flag (13.2).
 2. Take the data folder from `main.dataDir`, which is set at build time. If it is empty or not absolute, exit with a message saying to build with `make`.
 3. Create the folder if it is missing, and call `sqlitestore.Open(<dataDir>/board.db)`, which creates and migrates the database.
 4. Load the settings with `config.Load(store)`, create the service with `tracker.NewService(store, tracker.SystemClock{})`, and start `store.Watch(ctx)`.
 5. Get the comment author (8.5).
 6. Build the update checker from `version.Repo` and `version.Version`.
 7. Run the UI. Close the store when it exits.
+   - With `serve`, run the HTTP server instead (13.11). It skips the startup update check, and stops in the order of 13.2.
 
 ## 10. Build
 
@@ -461,6 +474,7 @@ A root `Makefile`. All targets run inside `src/`.
 |---|---|
 | `build` | builds `bin/board` |
 | `run` | builds and runs |
+| `serve` | builds and runs `bin/board serve -addr $(ADDR)` |
 | `test` | `go test ./...` |
 | `vet` | `go vet ./...` |
 | `fmt` | `gofmt -w` |
@@ -471,8 +485,9 @@ Variables:
 - `VERSION`: defaults to `git describe --tags --always --dirty`, or `dev`.
 - `REPO`: GitHub `owner/name`, empty by default.
 - `DATA_DIR`: the data folder, `$(CURDIR)/data` by default, so the database stays in the checkout. Override it to run against scratch data, for example `make run DATA_DIR=/tmp/board-scratch`. It must be absolute.
+- `ADDR`: the address `make serve` passes to `-addr`, `127.0.0.1:7878` by default. It must be a loopback IP and port (13.2).
 
-All three are passed to the build via `-ldflags "-X board/version.Version=… -X board/version.Repo=… -X main.dataDir=…"`. The path is baked in, so moving the checkout requires a rebuild.
+`VERSION`, `REPO` and `DATA_DIR` are passed to the build via `-ldflags "-X board/version.Version=… -X board/version.Repo=… -X main.dataDir=…"`. The path is baked in, so moving the checkout requires a rebuild.
 
 ## 11. Testing
 
@@ -504,6 +519,7 @@ All three are passed to the build via `-ldflags "-X board/version.Version=… -X
 - **config:** against a map-backed fake store: defaults for missing keys, a round trip, an error for an invalid value.
 - **update:** an `httptest` server for the newer / same / older / dev / unconfigured / HTTP error cases.
 - **tui:** model-level tests for board navigation, moving a card with `shift+→`, opening a task, and toggling the startup check in settings, which saves it.
+- **HTTP API:** the tests in 13.13, for `httpapi` and `board serve`, and for what the API adds to `tracker` and `sqlitestore`.
 
 ## 12. Acceptance checks
 
@@ -518,3 +534,384 @@ All three are passed to the build via `-ldflags "-X board/version.Version=… -X
 6. A build with `REPO=charmbracelet/bubbletea VERSION=v0.0.1` reports a newer version at startup and from "Check now". With `REPO` unset, the startup check is silent.
 7. Settings shows the database's absolute path, and turning the startup check off survives a restart.
 8. A binary built without `DATA_DIR` (a plain `go build`) exits with a message saying to build with `make`.
+9. The API acceptance checks in 13.13 pass.
+
+## 13. Addendum A: HTTP API
+
+> **Status: approved 2026-12-08, not built yet.** Sections 1–12 and `AGENTS.md` have been updated to match (13.14). `PLAN.md` section 7 splits the work into milestones M13–M17.
+
+### 13.1 Purpose
+- `board serve` runs a JSON API over HTTP. It is another UI on `tracker.Service` (4.1), like the TUI, and it runs alongside any number of TUIs on the same database (section 5).
+- It is built for three kinds of client:
+  - a **web UI** in the browser, which needs everything the TUI can do, plus live updates
+  - an **MCP server** that turns API calls into tools for agents, which needs stable error codes, one-call reads and safe writes
+  - **scripts** such as `curl`
+- The layering is MCP server → HTTP API → `tracker.Service`. The MCP server never calls `tracker` or the database directly, so `board serve` must be running for it to work.
+- Neither client is part of this addendum. The web UI is a separate project that talks to the API from its own origin (13.4). The MCP server is built later, on top of this API.
+
+### 13.2 Running
+- **Command:** `board serve [-addr ip:port]`. The default address is `127.0.0.1:7878`. Port `0` picks a free port.
+- **Loopback only:**
+  - The host must be a loopback IP literal, such as `127.0.0.1` or `[::1]`.
+  - Hostnames, including `localhost`, are refused: Go binds only one of the addresses a name resolves to, and the name proves nothing about that address. So are `0.0.0.0`, an empty host (`:7878`) and LAN addresses.
+  - The refusal message is "serve listens only on a loopback IP because the API has no authentication".
+  - After listening, `serve` also checks that the bound address is a loopback IP.
+- **Startup:** the same data folder and steps as the TUI (section 9, steps 2–6). There is no startup update check, since there is nobody to show it to. Clients ask for one with `POST /update-check`. When it is ready it prints `board API listening on http://<ip>:<port>` to stdout, with the real port.
+- **Logging:** one line per request (method, path, status, duration) to stderr with `log/slog`. Nothing is written to files.
+- **Gate:** the outermost layer of the handler, around the middleware of 13.3, counts the requests in progress. Under one mutex, it either answers 503 `unavailable` because shutdown has started, or adds the request to the count. The count goes down when the handler returns.
+  - It answers 503 rather than dropping the connection, so a request that arrives during shutdown gets an answer it can retry.
+  - It also makes the count safe to wait on, because no request can join the count once shutdown has started.
+- **Stopping:** on `SIGINT` or `SIGTERM`, in this order:
+  1. `Drain`: close the gate, then close every event stream. Streams never end on their own, so they are closed first, through the broadcaster. `Drain` is registered with `http.Server.RegisterOnShutdown`.
+  2. `http.Server.Shutdown`, which stops accepting connections and waits up to 5 s for the requests in progress.
+  3. If those 5 s run out, `http.Server.Close` drops what is left. Go doesn't stop the handlers behind those connections, so a handler can still be inside its `Store.Update`.
+  4. `Wait(ctx)`: wait until no handler is running, with a new 5 s limit that starts after `Close`. It closes the gate as well, in case `Drain` hasn't run yet.
+     - It doesn't reuse the `Shutdown` context: `Wait` only has work when `Shutdown` has run out of time, so that context has always expired by then.
+     - Handlers rarely need the time, because each is one transaction whose statements wait at most the 5 s `busy_timeout`. The limit guards against a bug that leaves a handler stuck.
+     - If the limit runs out, `Wait` returns `ctx.Err()`. The server logs how many handlers are still running and goes on with the next steps.
+     - A dropped handler's write still commits or rolls back as a whole, even if the process exits during it (WAL rolls it back on the next open), but its client never hears which.
+  5. Stop `Watch` and wait for its channel to close, as the TUI path does (section 9).
+  6. Close the store. No poll can still be using it, and no handler either unless `Wait` ran out of time. A handler still running then gets an error from the closed store, or ends with the process.
+
+  It then exits with 0, or with 1 if `Wait` ran out of time. Stopping takes at most about 10 s.
+- **`Watch` stopping:** `Watch` closes its channel when a poll fails (4.4). Without it, clients would silently stop getting live updates, so the server logs "live updates stopped", shuts down as above and exits with 1. A browser's `EventSource` keeps retrying while the server is down, and an MCP server sees connection errors, so the failure shows up instead of hiding.
+
+### 13.3 Safety without authentication
+The API has no authentication, by design. Anything that can reach the port can do anything with the data. Three kinds of caller are considered:
+
+1. **Other machines** are kept out: the server listens only on a loopback IP (13.2).
+2. **Other local users** are not kept out. Any account on the machine, or a container sharing the host network, can connect to loopback. `data/` is created with mode `0755`, so other users can at most read the database file. Through the API they can also write. The README says so: run `board serve` only on a machine you don't share.
+3. **Web pages in the user's browser** are kept out. Any page can send requests to `127.0.0.1`. A single middleware runs before routing and checks every request:
+   - **Host:** the hostname in the `Host` header must be `localhost`, `127.0.0.1` or `[::1]`, or the request gets 403 `forbidden_host`. This stops DNS rebinding, where `evil.example` resolves to `127.0.0.1` and the browser treats the API as the page's own origin.
+   - **Origin:** if the request has an `Origin` header, it must be a loopback origin. That means scheme `http` or `https`, a host that is exactly `localhost`, `127.0.0.1` or `[::1]`, and any port. Any other origin, including `null`, `http://localhost.evil.example` and `http://127.0.0.1.nip.io`, gets 403 `forbidden_origin`. Requests without `Origin` (`curl`, the MCP server, other programs) are allowed.
+   - **JSON bodies:** a request with a body must have `Content-Type: application/json` (parameters such as `charset=utf-8` are allowed), or it gets 415 `unsupported_media_type`. A browser can't send that type to another origin without a CORS preflight, so a page can't change data with a plain form or a `text/plain` fetch.
+   - **No credentials:** the API uses no cookies and never sends `Access-Control-Allow-Credentials`.
+
+   Two more rules close the gap left by `GET`. Browsers send no `Origin` on simple cross-site `GET`s, such as `<img>`, `<script>` or a `no-cors` fetch.
+   - **`GET` is safe:** a `GET` never changes data and never reaches outside the machine. That is why the update check, which calls GitHub, is a `POST`. Browsers always send `Origin` on a `POST`.
+   - **No sniffing:** every response carries its real `Content-Type` and `X-Content-Type-Options: nosniff`, so a page can't load a response as a script or style.
+
+The README says that the API has no authentication, must not be used on a shared machine, and must never be exposed beyond the machine: no port forwarding, reverse proxy or tunnel.
+
+### 13.4 CORS
+- A response to an allowed `Origin` carries:
+  - `Access-Control-Allow-Origin: <that origin>`
+  - `Access-Control-Expose-Headers: Location`
+  - `Vary: Origin`
+- A preflight (`OPTIONS` on any path) with an allowed `Origin` gets 204 with:
+  - `Access-Control-Allow-Methods: GET, POST, PATCH, DELETE`
+  - `Access-Control-Allow-Headers: Content-Type`
+  - `Access-Control-Max-Age: 600`
+- So the web UI, served from its own local origin (for example a dev server on `http://localhost:5173`), works without configuration. `board serve` serves only the API, never the web UI's files.
+
+### 13.5 Conventions
+- **Base path:** `/api/v1`. Within v1, changes are only additive: new endpoints, new response fields, new optional request fields. Clients ignore response fields they don't know. Any other change needs `/api/v2`.
+- **JSON:** UTF-8. Field names are `snake_case` and match section 2 and the schema in 3.2.
+- **Timestamps:** RFC 3339 with nanoseconds, in UTC, exactly as stored (3.3). A task's `updated_at` can be sent back as `base_updated_at` and compares exactly.
+- **Lists** are always arrays, never `null`. A map of task counts always has all four statuses.
+- **Request bodies:**
+  - at most 1 MiB, or 413 `too_large`
+  - unknown fields and trailing data are rejected with 400 `bad_request`, so a misspelled field is an error and not silently ignored
+  - a required field that is missing, or a field of the wrong JSON type, is also 400 `bad_request`, and the message names the field
+  - values are checked by `tracker`, which gives 422 `invalid` (13.6)
+- **Success:**
+  - 200 with a body.
+  - 201 with a body for a create. The response also has a `Location` header when the new resource has its own URL (projects and tasks).
+  - 204 when there is nothing to return.
+- **Path values:** project keys and task IDs are case-sensitive. A path value that can't name anything gives 404 `not_found`, the same as one that names nothing: a malformed key (checked with `ValidateKey`), a malformed task ID (`ParseID`), a comment ID that isn't a positive integer, or an unknown link kind. A malformed value in a request body is still 422 `invalid`.
+- **Router responses:** `ServeMux`'s own 404 and 405 replies are plain text, and it redirects paths such as `/a/../b` and trailing-slash variants. The handler wraps them, so every one of those replies is JSON in the 13.6 shape, a 405 keeps its `Allow` header, and nothing is redirected: an unclean path is a 404.
+- **One transaction, no read-back:** every change is one service call, so one `Store.Update` (4.3), and the response is built only from what that call returned. A handler never reads again after a write. A second read could fail, or see a later change, and then make a successful write look like it failed. Where a service call returns nothing, the response is 204.
+- **Types:** `tracker` types still carry no struct tags. `httpapi` has its own request and response types and maps them.
+
+### 13.6 Errors
+Every error has this body. `message` is the wrapped error text, for people. `code` is stable, for programs.
+```json
+{ "error": { "code": "not_found", "message": "update task: task \"PROJ-9\": not found" } }
+```
+
+| Cause | Status | `code` |
+|---|---|---|
+| `ErrCorrupt` (invalid stored data, 13.9) or `config.ErrInvalid` (an invalid stored setting). Checked before `ErrInvalid`, which `ErrCorrupt` also wraps. | 500 | `corrupt_data` |
+| `ErrNotFound`, an unknown path, or a path value that can't name anything (13.5) | 404 | `not_found` |
+| `ErrInvalid` | 422 | `invalid` |
+| `ErrCycle` | 422 | `cycle` |
+| `ErrExists` | 409 | `exists` |
+| `ErrConflict` | 409 | `conflict` |
+| Malformed JSON, unknown or missing field, wrong type | 400 | `bad_request` |
+| Method not allowed on the path (with an `Allow` header) | 405 | `method_not_allowed` |
+| Body over 1 MiB | 413 | `too_large` |
+| Body without `Content-Type: application/json` | 415 | `unsupported_media_type` |
+| Host or Origin refused (13.3) | 403 | `forbidden_host`, `forbidden_origin` |
+| The update check failed | 502 | `upstream_error` |
+| The server is shutting down (13.2) | 503 | `unavailable` |
+| Anything else | 500 | `internal` |
+
+**Conflict:** a 409 `conflict` from `PATCH /tasks/{id}` also carries the stored task in `error.current` (a Task, 13.7). `PatchTask` builds it inside the same transaction that found the conflict (13.9), so it is exactly the version the edit collided with. The client can show it and then either drop its edit, or overwrite by sending the edit again with `base_updated_at` set to `current.updated_at`. These are the [Reload] and [Overwrite] choices of section 5.
+
+### 13.7 Resources
+**ProjectSummary**
+```json
+{ "key": "PROJ", "name": "Project", "counts": { "todo": 2, "in_progress": 1, "in_review": 0, "done": 4 } }
+```
+`next_task_number` is internal and isn't shown.
+
+**Board.** Four columns in the order of section 2. Each column's tasks are sorted by (rank, number). A card has no description, links or comments.
+```json
+{
+  "project": { "key": "PROJ", "name": "Project" },
+  "columns": [
+    { "status": "todo", "tasks": [
+      { "id": "PROJ-1", "number": 1, "summary": "Write the spec", "status": "todo", "rank": 0,
+        "created_at": "2026-12-03T09:00:00.123456789Z", "updated_at": "2026-12-03T09:00:00.123456789Z" }
+    ] },
+    { "status": "in_progress", "tasks": [] },
+    { "status": "in_review", "tasks": [] },
+    { "status": "done", "tasks": [] }
+  ]
+}
+```
+
+**Task.** All of a task in one response.
+```json
+{
+  "id": "PROJ-1", "project_key": "PROJ", "number": 1,
+  "summary": "Write the spec", "description": "Multi-line\ntext", "status": "todo", "rank": 0,
+  "created_at": "2026-12-03T09:00:00.123456789Z", "updated_at": "2026-12-03T09:05:00.5Z",
+  "links": [
+    { "kind": "parent", "id": "PROJ-7", "summary": "Epic", "status": "in_progress" },
+    { "kind": "blocked_by", "id": "PROJ-3", "summary": "Pick a port", "status": "done" }
+  ],
+  "comments": [
+    { "id": 12, "author": "zvd", "body": "Looks good", "created_at": "2026-12-03T09:01:00Z",
+      "updated_at": "2026-12-03T09:01:00Z", "edited": false }
+  ]
+}
+```
+- `links` are in the order of 4.3 (`Task(id)`): Parent, Children, Blocks, Blocked by, Related, each sorted by task number.
+- A listed link `{kind, id}` on task T means the same as adding it with `POST /tasks/T/links {kind, task_id: id}`. Its `kind` and `id` can be passed straight to `DELETE /tasks/T/links/{kind}/{task_id}`. In words, for a link `{kind, id: X}` on task T:
+
+  | `kind` | Meaning | Adding it… |
+  |---|---|---|
+  | `parent` | X is T's parent | replaces T's previous parent |
+  | `child` | X is T's child | replaces X's previous parent |
+  | `blocks` | T blocks X | |
+  | `blocked_by` | X blocks T | |
+  | `related` | T and X are related | either direction is the same link |
+
+  In the example, PROJ-7 is PROJ-1's parent, and PROJ-3 blocks PROJ-1. The MCP server's tool descriptions use these sentences, because a `parent` link added the wrong way round silently replaces a parent.
+- Comment `id`s are shown so a client can edit or delete a comment. The TUI still doesn't show them.
+- `edited` is `Comment.Edited()`.
+
+**Comment.** As in a Task's `comments`.
+
+**Settings**
+```json
+{ "check_updates_on_startup": true }
+```
+
+**UpdateResult.** All fields are always present. When no repo is configured (`ErrNotConfigured`), `configured` is `false`, `latest` and `url` are empty and `newer` is `false`.
+```json
+{ "current": "v0.1.0", "configured": true, "latest": "v0.2.0", "url": "https://github.com/…/releases/tag/v0.2.0", "newer": true }
+```
+
+**Info.** What a client needs to know about the server, so the web UI and the MCP server don't hard-code labels.
+```json
+{
+  "version": "v0.1.0", "db_path": "/home/…/board/data/board.db",
+  "statuses":   [ { "value": "todo", "label": "To Do" }, … ],
+  "link_kinds": [ { "value": "parent", "label": "Parent" }, … ]
+}
+```
+
+### 13.8 Endpoints
+All paths are under `/api/v1`. "Service" names the `tracker.Service` method each endpoint calls (4.3 and 13.9).
+
+| Method and path | Service | Request body | Success |
+|---|---|---|---|
+| `GET /info` | — | | 200 Info |
+| `GET /projects` | `ListProjects` | | 200 `[ProjectSummary]`, sorted by key |
+| `POST /projects` | `CreateProject` | `{key, name}` | 201 ProjectSummary (all counts 0); `Location: /api/v1/projects/{key}` |
+| `GET /projects/{key}` | `Project` | | 200 ProjectSummary |
+| `PATCH /projects/{key}` | `RenameProject` | `{name}` | 204 |
+| `DELETE /projects/{key}` | `DeleteProject` | | 204 |
+| `GET /projects/{key}/board` | `Board` | | 200 Board |
+| `POST /projects/{key}/tasks` | `CreateTask` | `{summary, description?, status?, links?}` | 201 Task; `Location: /api/v1/tasks/{id}` |
+| `GET /tasks/{id}` | `Task` | | 200 Task |
+| `PATCH /tasks/{id}` | `PatchTask` | `{summary?, description?, status?, base_updated_at}` | 200 Task, or 409 `conflict` (13.6) |
+| `POST /tasks/{id}/move` | `MoveTask` | `{status, position?}` | 204 |
+| `DELETE /tasks/{id}` | `DeleteTask` | | 204 |
+| `POST /tasks/{id}/comments` | `AddComment` | `{body, author?}` | 201 Comment |
+| `PATCH /tasks/{id}/comments/{comment_id}` | `EditComment` | `{body}` | 204 |
+| `DELETE /tasks/{id}/comments/{comment_id}` | `DeleteComment` | | 204 |
+| `POST /tasks/{id}/links` | `AddLink` | `{kind, task_id}` | 204 |
+| `DELETE /tasks/{id}/links/{kind}/{task_id}` | `RemoveLink` | | 204 |
+| `GET /settings` | `config.Load` | | 200 Settings |
+| `PATCH /settings` | `config.Load`, then `config.Save` | `{check_updates_on_startup?}` | 200 Settings, as saved |
+| `POST /update-check` | `update.Checker.Check` | none | 200 UpdateResult, or 502 `upstream_error` |
+| `GET /events` | `Watch` (13.10) | | 200 `text/event-stream` |
+
+Details:
+- **Create task:** `description` defaults to `""` and `status` to `todo`. The task goes to the end of its column (4.3).
+  - **`links`** is an optional array of `{kind, task_id}`, the same shape as the body of `POST /tasks/{id}/links`. Each entry is a link from the new task, with the meaning in 13.7, so `{"kind": "parent", "task_id": "PROJ-7"}` makes PROJ-7 the new task's parent. It defaults to `[]`.
+  - **One transaction:** the task and all its links are created in the one `Store.Update` of `CreateTask` (13.9). If any link fails, nothing is created, and the task number isn't used up.
+  - **Rules:** each link follows the rules of `AddLink`, applied in the order given:
+    - the kind must be one of the five, and the other task must be in the same project and must not be the new task itself
+    - a repeated link is not an error
+    - `child` replaces the other task's previous parent, as in 13.7
+    - a cycle of parents is 422 `cycle`
+    - two `parent` entries naming different tasks are 422 `invalid`, because a task has only one parent
+  - **Unknown task:** a `task_id` that names no task is 422 `invalid`, not 404. A 404 from this path would read as "the project doesn't exist".
+  - Every link error names its entry, for example `links[2]: …`.
+  - **Response:** the new Task, with its resolved `links` in the order of 13.7 and empty `comments`. It is built from what `CreateTask` returned, so there is no read-back (13.5).
+- **Patch task:** an omitted field keeps its stored value. `base_updated_at` is required, so a client always works from a task it has read, and can't overwrite an edit it hasn't seen. The rules are those of `UpdateTask` (4.3): if nothing differs, nothing is written and the stored task is returned, even with an out-of-date base. A status change moves the task to the end of its new column.
+- **Move:** `status` is required, and the same status as now means a reorder. `position` is the final index in the target column, counted without the task and clamped (4.3). When it's omitted, the task goes to the end of the column. A move needs no `base_updated_at`, as in the TUI (5).
+- **Comments:** `author` defaults to the server's author (8.5, the OS username). A client can name another author, for example the MCP server writing as an agent. The author is trimmed, and must not be empty or contain a line break (`ErrInvalid`). The response is the new Comment, with the ID the store assigned. A comment has no URL of its own, so there is no `Location`.
+- **Links:** `kind` is any of the five kinds in 13.7, and `task_id` is the other task. Adding a link that already exists is not an error (section 2). Removing a link that doesn't exist is 404.
+- **Settings:** an omitted field keeps its value. The last writer wins (section 5).
+- **Update check:** a `POST` with no body (13.3). It runs on every request, with the 5 s timeout of section 7, so a client shouldn't call it often. The web UI calls it once on load when `check_updates_on_startup` is on, which matches the TUI.
+
+### 13.9 Service changes
+The API needs a few small additions to `tracker` and `sqlitestore`. The TUI keeps working as it does now.
+- **`Project(key) (ProjectSummary, error)`:** one project with its task counts. `ErrNotFound` if it doesn't exist.
+- **`PatchTask(id, TaskPatch) (TaskDetail, error)`**, with `TaskPatch{Summary, Description *string; Status *Status; BaseUpdatedAt time.Time}`:
+  - A `nil` field keeps the stored value, and the rest follows the `UpdateTask` rules.
+  - It returns the task with resolved links, built in the same transaction from the project's tasks, which it has already loaded.
+  - On a conflict, it returns a `*ConflictError{Current TaskDetail}` that wraps `ErrConflict`. `Current` is built in the same transaction.
+  - `UpdateTask` becomes `PatchTask` with all three fields set, so the two can't drift apart. It keeps returning `Task` and `ErrConflict`, so the TUI doesn't change.
+- **`CreateTask(key, NewTask) (TaskDetail, error)`**, with `NewTask` gaining `Links []NewLink` and `NewLink{Kind LinkKind; TaskID string}`:
+  - It creates the task and its links in one transaction, with the rules of 13.8.
+  - A link to a task that doesn't exist wraps `ErrInvalid` here, not `ErrNotFound` as in `AddLink`, so that `ErrNotFound` from `CreateTask` always means the project.
+  - The link rules move out of `AddLink` into one unexported helper that works on the project's loaded tasks. `AddLink` and `CreateTask` both call it, so the two can't drift apart.
+  - It returns the task with resolved links, built in the same transaction.
+  - The TUI passes no links and uses the result's `Task`. That one call site changes, and nothing it shows does.
+- **Comment author:** `AddComment` trims the author and rejects an empty one or one with a line break (`ErrInvalid`), using a new exported `ValidateAuthor`. Loading doesn't check authors, so existing rows stay valid.
+- **`ErrCorrupt`:** a new sentinel error for invalid stored data. It is wrapped together with `ErrInvalid`, so `errors.Is(err, ErrInvalid)` still holds and the TUI is unaffected. The API can now tell bad stored data (500) apart from bad input (422). It is used by:
+  - the load errors of 3.3 (`tasks row "PROJ-3": invalid status "doing"`)
+  - the "link to unknown task" error in `resolveLinks`, which can only come from stored data
+
+### 13.10 Live updates
+`GET /api/v1/events` is a Server-Sent Events stream, so a browser can use `EventSource`.
+- **On connect:** the stream first subscribes to the broadcaster, so no change can slip in between. It then sends `retry: 2000`, then `event: ready` with `data: {}`. Changes made while a client was disconnected are not replayed, so a client reloads what it shows after every `ready`, including after an automatic reconnect.
+- **On change:** `event: changed` with `data: {}`, whenever `Watch` signals (4.4). There is no detail about what changed. The client reloads what it shows, keeping the selection on the same project key or task ID, like the TUI (section 5). The server's own writes also signal, so web UI tabs see each other's changes.
+- **Coalescing:** a client that is slow to read has at most one `changed` pending, as with `Watch`.
+- **Keep-alive:** a comment line (`: ping`) every 25 s keeps the connection open through browsers and lets the server notice clients that have gone.
+- **Fan-out:** the server runs one `Watch`. A broadcaster in `httpapi` passes its signals to every connected stream.
+- **One stream per browser:** without TLS, browsers talk HTTP/1.1 to the API and allow only 6 connections to it. Every open stream holds one of them, so with 6 tabs each holding its own stream, every other request queues forever. The web UI therefore keeps a single stream per browser and shares it between tabs, for example with a `SharedWorker`, or with one leader tab passing events on over `BroadcastChannel`.
+- The MCP server doesn't need this endpoint, because tools are request and response.
+
+### 13.11 Package and wiring
+- **`src/httpapi/`:** the HTTP handlers, the middleware of 13.3 and 13.4, the error mapping of 13.6, the JSON types and the event broadcaster.
+  - `New(Deps) *Server`, with `Deps{Service *tracker.Service; Settings config.Store; Checker UpdateChecker; Changes <-chan struct{}; Author, DBPath, Version string; Logger *slog.Logger}`.
+  - `Server` is an `http.Handler`, and has `Drain()` and `Wait(ctx) error` for shutdown (13.2).
+  - `UpdateChecker` is defined in `httpapi`, as it is in `tui`.
+  - It imports `tracker`, `config` and `update` (for `update.Result`), like `tui`. It doesn't import `tui` or `sqlitestore`.
+- **Dependency direction:** `tui → tracker ← sqlitestore`, and `httpapi → tracker`. No business logic goes in `httpapi`. Anything a client couldn't do with `tracker.Service` alone belongs in `tracker`.
+- **`main`:**
+  - `board serve` opens the store, builds the service and starts `Watch` as the TUI path does.
+  - It then runs an `http.Server` with `ReadHeaderTimeout: 10s` and `IdleTimeout: 120s`. There is no `WriteTimeout`, because event streams stay open.
+  - The serving code is `serve(ctx, addr, …)`, which returns when `ctx` is cancelled or `Watch` stops. Only `run` turns `SIGINT` and `SIGTERM` into a cancelled context (`signal.NotifyContext`), so tests can stop the server without sending signals.
+- **Libraries:** standard library only: `net/http` with method and wildcard patterns in `ServeMux`, `encoding/json`, `log/slog` and `os/signal`. There is no router and no SSE library.
+
+### 13.12 Not in scope for the API
+- Authentication, authorization, TLS, and listening on anything but a loopback IP
+- Protection from other users of the same machine (13.3)
+- The web UI (a separate project), the MCP server, and serving static files
+- A machine-readable API description such as OpenAPI. The only clients are the web UI and the MCP server, and this section is their contract.
+- Search, filtering and pagination. A board is one response, and the boards this app is built for are small.
+- Saying in an event what changed, and replaying missed events
+- Batch operations and rate limiting
+- `ETag` and `If-Match`. `base_updated_at` covers only the draft fields, as in section 5, which isn't what an `ETag` promises.
+
+### 13.13 Tests and acceptance
+**Tests** (in addition to section 11). `httpapi` is tested with `httptest`, against a real `tracker.Service` on the in-memory store and settable clock, with a fake `config.Store` and a fake update checker.
+- **tracker:**
+  - `Project`, with its counts and `ErrNotFound`.
+  - `PatchTask`:
+    - each field alone, and `nil` fields keeping their values
+    - nothing written and no conflict when nothing differs
+    - a status change to the end of the new column
+    - resolved links in the result
+    - `*ConflictError` with the current task, matching `errors.Is(err, ErrConflict)`
+  - `CreateTask` with links:
+    - each kind, including `child` replacing the other task's parent
+    - resolved links in the result
+    - a repeated link, two different parents, a cycle, a self link, another project's task and an unknown task, each leaving nothing created and the next task number unchanged
+  - The existing `AddLink` tests pass unchanged after the rules move into the helper.
+  - Author validation.
+  - The existing `UpdateTask` tests pass unchanged.
+- **sqlitestore:** an invalid row's error matches both `ErrCorrupt` and `ErrInvalid`.
+- **Safety:**
+  - **Host:** a foreign `Host` gets 403.
+  - **Origin:**
+    - `https://evil.example`, `null`, `http://localhost.evil.example` and `http://127.0.0.1.nip.io` get 403.
+    - A loopback `Origin` gets the CORS headers, including `Access-Control-Expose-Headers: Location`.
+    - A request with no `Origin` is allowed.
+  - **Preflight:** gets 204 with the allowed methods and headers.
+  - **Bodies:** `text/plain` gets 415, and a body over 1 MiB gets 413.
+  - **Response headers:** every response has `X-Content-Type-Options: nosniff`.
+- **Errors:**
+  - every row of 13.6, including `ErrCorrupt` and `config.ErrInvalid` winning over `ErrInvalid`
+  - unknown fields, missing fields, wrong types and trailing data
+  - 405 as JSON, with `Allow`
+  - an unknown path, `/a/../b` and a trailing slash each get a JSON 404 and no redirect
+  - malformed keys, task IDs, comment IDs and link kinds in the path get 404
+- **Endpoints:**
+  - each endpoint's success case and its main error cases
+  - lists are `[]` and not `null`
+  - `Location` on project and task creates
+  - a conflict carries `error.current`, and resending with `current.updated_at` overwrites
+  - each link kind's meaning in 13.7, and a listed link's `kind` and `id` removing it
+  - creating a task with links returns them resolved, and a bad entry gives 422 naming it, with no task created
+  - comment author defaults and validation
+  - a comment on another task is 404
+  - move with and without `position`
+- **Events:**
+  - `ready` on connect, and a change right after subscribing isn't lost
+  - `changed` after a signal, and coalescing for a slow client
+  - pings, with a shortened interval
+  - `Drain` ends every stream
+- **Serve:**
+  - **Address check:** `127.0.0.1:0` and `[::1]:0` are accepted. `localhost:0`, `0.0.0.0:7878`, `:7878` and a LAN address are refused.
+  - **End to end,** through `serve(ctx, …)` with a database in `t.TempDir()`:
+    - start on `127.0.0.1:0`
+    - create a project and a task over HTTP, and read the board back
+    - see `changed` on the event stream when a second store commits
+    - cancel `ctx` with a stream open: `serve` returns within the 5 s limit, and the store is closed
+    - with the limits shortened, a handler that never returns: `serve` still returns, with an error, and the store is closed
+  - **`Watch` stopping:** `serve` shuts down and returns an error.
+- **Shutdown gate:**
+  - after `Drain`, a new request gets 503 `unavailable`, with the JSON body of 13.6 and `nosniff`
+  - `Wait` returns nil only once a handler blocked inside the service has finished, and at once when none is running
+  - `Wait` returns `ctx.Err()` when its context ends while a handler is still blocked
+  - `Wait` without `Drain` still closes the gate
+
+**Acceptance** (in addition to section 12):
+1. `make serve DATA_DIR=<scratch>` prints the address, and the `curl` walkthrough in the README works: create a project and a task, edit, move, comment, link, delete.
+2. With the TUI and `board serve` on the same scratch database, a change in either one shows up in the other without a reload. A stale `PATCH` gets 409 with the current task.
+3. A page on another local port (for example `python3 -m http.server`) can call the API with `fetch` and read `Location`. `curl -H 'Origin: https://evil.example'` and `curl -H 'Host: evil.example'` get 403.
+4. `board serve -addr 0.0.0.0:7878` and `-addr localhost:7878` refuse to start.
+5. With an event stream open, `SIGINT` stops the server within 5 s, and `git status` shows nothing new outside `data/`.
+
+### 13.14 Edits made to sections 1–12 and AGENTS.md
+These were made on approval, on 2026-12-08:
+- **1 Scope:** list `board serve` and the API among the things the app provides. Drop "An HTTP/agent API… added together with the API" from "Not in scope", and point to 13.12 for what the API leaves out.
+- **2 Comment:**
+  - `author` is the OS username for the TUI. An API client may name another author (13.8).
+  - `id` is not shown in the TUI, but the API exposes it (13.7).
+- **3.3 Validation:** load errors wrap `ErrCorrupt` as well as `ErrInvalid` (13.9).
+- **4.1 Layout:** add `httpapi/` and the dependency `httpapi → tracker`.
+- **4.2 Libraries:** say that the API uses only the standard library.
+- **4.3:**
+  - add `ErrCorrupt` and `ConflictError` to the errors
+  - add `Project`, `PatchTask` and `ValidateAuthor` to the service table
+  - `CreateTask` takes links and returns `TaskDetail`
+  - note that `resolveLinks`' unknown-target error wraps `ErrCorrupt`
+- **4.4 `Watch`:** this process's own writes signal too, and `board serve`'s live updates rely on that (13.10). It is no longer only "harmless".
+- **9 Entry point:** step 1 also recognizes the `serve` subcommand and its `-addr` flag. With `serve`, step 7 runs the HTTP server (13.11) instead of the UI.
+- **10 Build:** a `serve` target that builds and runs `bin/board serve`, and an `ADDR` variable passed to `-addr`.
+- **11 and 12:** the tests and checks in 13.13.
+- **`AGENTS.md`:**
+  - the command table gets `make serve`
+  - "decisions (D1–D9)" becomes "decisions (D1–D24)"
+  - the dependency rule lists `httpapi → tracker`
+  - also brought up to date: the intro names `board serve`, business logic stays out of `httpapi` too, the struct-tag rule no longer says the API is out of scope, the sentinel errors include `ErrCorrupt`, `ADDR` is described, and the milestones run M0–M17
