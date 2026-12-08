@@ -14,7 +14,7 @@ endif
 build: check-data-dir
 	cd src && go build -ldflags "$(LDFLAGS)" -o ../bin/board ./cmd/board
 
-.PHONY:
+.PHONY: run
 run: build
 	./bin/board
 
