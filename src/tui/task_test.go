@@ -1324,3 +1324,17 @@ func TestTaskLongSummaryStaysOnOneLine(t *testing.T) {
 		t.Errorf("the summary field should show the end of the summary, where the cursor is, and only that:\n%s", v)
 	}
 }
+
+func TestErrTextDropsTheSentinels(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("summary must not be empty: %w", tracker.ErrInvalid), "summary must not be empty"},
+		{fmt.Errorf("tasks row: bad: %w: %w", tracker.ErrInvalid, tracker.ErrCorrupt), "tasks row: bad"},
+	} {
+		if got := errText(tc.err); got != tc.want {
+			t.Errorf("errText(%q) = %q, want %q", tc.err, got, tc.want)
+		}
+	}
+}

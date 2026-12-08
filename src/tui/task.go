@@ -1028,7 +1028,8 @@ func validateTaskID(v string) error {
 
 // errText is error's message without the sentinel at its end, such as ": invalid", which tells the user nothing.
 func errText(err error) string {
-	msg := err.Error()
+	// A corrupt-data error ends in two sentinels, ErrCorrupt after ErrInvalid.
+	msg := strings.TrimSuffix(err.Error(), ": "+tracker.ErrCorrupt.Error())
 	sentinels := []error{
 		tracker.ErrInvalid, tracker.ErrCycle, tracker.ErrNotFound, tracker.ErrExists, tracker.ErrConflict}
 	for _, sentinel := range sentinels {

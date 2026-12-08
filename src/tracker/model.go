@@ -102,6 +102,17 @@ func (c Comment) Validate() error {
 	return nil
 }
 
+// ValidateAuthor checks the author of a new comment. Stored authors aren't checked when loading.
+func ValidateAuthor(author string) error {
+	if strings.TrimSpace(author) == "" {
+		return fmt.Errorf("comment author must not be empty: %w", ErrInvalid)
+	}
+	if strings.ContainsAny(author, "\r\n") {
+		return fmt.Errorf("comment author %q must not contain a line break: %w", author, ErrInvalid)
+	}
+	return nil
+}
+
 func ValidateCommentBody(body string) error {
 	if strings.TrimSpace(body) == "" {
 		return fmt.Errorf("comment body must not be empty: %w", ErrInvalid)

@@ -431,7 +431,7 @@ These aren't part of this addendum. They record what the API was shaped for.
 ### 7.4 Milestones
 They follow on from M12 and use the same model guidance as section 5. Each ends with `make tidy fmt vet test` passing.
 
-#### M13 — Service groundwork
+#### M13 — Service groundwork (done)
 - **Model:** Sonnet 5.5, `high`. The changes are small, but `PatchTask` takes over the conflict logic of `UpdateTask`, and the link rules move out of `AddLink`.
 - **tracker:**
   - `Project(key)`

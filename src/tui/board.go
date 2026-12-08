@@ -331,16 +331,16 @@ func (b *boardScreen) newTask() tea.Cmd {
 	st := b.board.Columns[b.col].Status
 	d := newDialog(b.env, "New task in "+st.Label(), lineField("Summary", "").checked(notEmpty("summary")))
 	d.onSubmit = func(r dialogResult) (tea.Cmd, error) {
-		t, err := b.env.deps.Service.CreateTask(b.key, tracker.NewTask{Summary: r.values[0], Status: st})
+		created, err := b.env.deps.Service.CreateTask(b.key, tracker.NewTask{Summary: r.values[0], Status: st})
 		if err != nil {
 			return nil, inlineError(err, "project "+b.key)
 		}
 		// The board is reloaded again when the task view closes, so a failure here would show then.
 		if b.Reload() == nil {
-			b.selectID(t.ID)
+			b.selectID(created.Task.ID)
 			b.wheelScroll = false
 		}
-		return b.openTask(t.ID, true), nil
+		return b.openTask(created.Task.ID, true), nil
 	}
 	return b.env.host.openDialog(d)
 }

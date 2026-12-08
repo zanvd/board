@@ -1,7 +1,9 @@
 package tracker_test
 
 import (
+	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,7 +33,7 @@ func TestCreateTask(t *testing.T) {
 		Summary: "Write spec", Description: "  line 1\nline 2\n",
 		Status: inProgress, Rank: 0, CreatedAt: now, UpdatedAt: now,
 	}
-	equal(t, "created", got, want)
+	equal(t, "created", got, tracker.TaskDetail{Task: want})
 	equal(t, "stored", e.detail("PROJ-1").Task, want)
 	equal(t, "next number", e.snapshot().projects[0].NextTaskNumber, 2)
 }
@@ -439,4 +441,240 @@ func (s savingTx) SaveTask(t tracker.Task) error {
 	}
 	s.saved[t.ID] = l
 	return s.Tx.SaveTask(t)
+}
+
+func TestPatchTaskChangesOnlyTheFieldsGiven(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		patch tracker.TaskPatch
+		want  func(*tracker.Task)
+	}{
+		{"summary", tracker.TaskPatch{Summary: new(" new ")}, func(t *tracker.Task) { t.Summary = "new" }},
+		{"description", tracker.TaskPatch{Description: new("  new\n")}, func(t *tracker.Task) { t.Description = "  new\n" }},
+		{"empty description", tracker.TaskPatch{Description: new("")}, func(t *tracker.Task) { t.Description = "" }},
+		{"status", tracker.TaskPatch{Status: new(done)}, func(t *tracker.Task) { t.Status, t.Rank = done, 1 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.project("PROJ")
+			if _, err := e.svc.CreateTask("PROJ", tracker.NewTask{Summary: "old", Description: "old text", Status: todo}); err != nil {
+				t.Fatal(err)
+			}
+			e.task("PROJ", "other", done)
+			want := e.detail("PROJ-1").Task
+			e.clock.Advance(time.Hour)
+
+			tc.patch.BaseUpdatedAt = want.UpdatedAt
+			got, err := e.svc.PatchTask("PROJ-1", tc.patch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.want(&want)
+			want.UpdatedAt = start.Add(time.Hour)
+			equal(t, "returned", got, tracker.TaskDetail{Task: want})
+			equal(t, "stored", e.detail("PROJ-1"), got)
+		})
+	}
+}
+
+func TestPatchTaskStatusChangeMovesToTheEndOfTheColumn(t *testing.T) {
+	e := newEnv(t)
+	e.project("PROJ")
+	e.tasks("PROJ", 3, todo)
+	e.tasks("PROJ", 2, done)
+
+	_, err := e.svc.PatchTask("PROJ-1", tracker.TaskPatch{Status: new(done), BaseUpdatedAt: start})
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "columns", e.columns("PROJ"), map[tracker.Status][]string{
+		todo: {"PROJ-2", "PROJ-3"},
+		done: {"PROJ-4", "PROJ-5", "PROJ-1"},
+	})
+}
+
+func TestPatchTaskWithNoDifferenceWritesNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		patch tracker.TaskPatch
+	}{
+		{"no fields", tracker.TaskPatch{}},
+		{"the stored values", tracker.TaskPatch{Summary: new(" a task "), Description: new(""), Status: new(todo)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := linkEnv(t, 2)
+			e.link("PROJ-1", blocks, "PROJ-2")
+			want := e.detail("PROJ-1")
+			writes := e.recordWrites()
+			e.clock.Advance(time.Hour)
+
+			tc.patch.BaseUpdatedAt = start.Add(-time.Hour) // stale, but there is nothing to overwrite
+			got, err := e.svc.PatchTask("PROJ-1", tc.patch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			equal(t, "returned", got, want)
+			equal(t, "writes", len(writes()), 0)
+		})
+	}
+}
+
+func TestPatchTaskReturnsResolvedLinks(t *testing.T) {
+	e := linkEnv(t, 3)
+	e.link("PROJ-2", parent, "PROJ-1")
+	e.link("PROJ-3", blocks, "PROJ-2")
+	if _, err := e.svc.AddComment("PROJ-2", "ann", "note"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := e.svc.PatchTask("PROJ-2", tracker.TaskPatch{Status: new(done), BaseUpdatedAt: start})
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "links", got.Links, []tracker.LinkedTask{
+		{Kind: parent, ID: "PROJ-1", Summary: "a task", Status: todo},
+		{Kind: blockedBy, ID: "PROJ-3", Summary: "a task", Status: todo},
+	})
+	equal(t, "comments", len(got.Task.Comments), 1)
+}
+
+func TestPatchTaskConflictCarriesTheCurrentTask(t *testing.T) {
+	e := linkEnv(t, 2)
+	e.link("PROJ-1", blocks, "PROJ-2")
+	e.clock.Advance(time.Second)
+	if _, err := e.svc.PatchTask("PROJ-1", tracker.TaskPatch{Summary: new("theirs"), BaseUpdatedAt: start}); err != nil {
+		t.Fatal(err)
+	}
+	current := e.detail("PROJ-1")
+	before := e.snapshot()
+
+	e.clock.Advance(time.Second)
+	mine := tracker.TaskPatch{Summary: new("mine"), BaseUpdatedAt: start}
+	_, err := e.svc.PatchTask("PROJ-1", mine)
+	wantErr(t, err, tracker.ErrConflict)
+	var conflict *tracker.ConflictError
+	if !errors.As(err, &conflict) {
+		t.Fatalf("error %v is not a *ConflictError", err)
+	}
+	equal(t, "current", conflict.Current, current)
+	equal(t, "message", err.Error(), `update task: task "PROJ-1": changed by someone else`)
+	equal(t, "store", e.snapshot(), before)
+
+	// Overwrite: the same edit on top of the version it collided with.
+	mine.BaseUpdatedAt = conflict.Current.Task.UpdatedAt
+	got, err := e.svc.PatchTask("PROJ-1", mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "summary", got.Task.Summary, "mine")
+}
+
+func TestPatchTaskErrors(t *testing.T) {
+	e := newEnv(t)
+	e.project("PROJ")
+	e.task("PROJ", "task", todo)
+	before := e.snapshot()
+
+	for _, tc := range []struct {
+		name  string
+		id    string
+		patch tracker.TaskPatch
+		want  error
+	}{
+		{"empty summary", "PROJ-1", tracker.TaskPatch{Summary: new("  ")}, tracker.ErrInvalid},
+		{"bad status", "PROJ-1", tracker.TaskPatch{Status: new(tracker.Status("doing"))}, tracker.ErrInvalid},
+		{"empty status", "PROJ-1", tracker.TaskPatch{Status: new(tracker.Status(""))}, tracker.ErrInvalid},
+		{"unknown task", "PROJ-9", tracker.TaskPatch{Summary: new("ok")}, tracker.ErrNotFound},
+		{"no base", "PROJ-1", tracker.TaskPatch{Summary: new("ok")}, tracker.ErrConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := e.svc.PatchTask(tc.id, tc.patch)
+			wantErr(t, err, tc.want)
+		})
+	}
+	equal(t, "store", e.snapshot(), before)
+}
+
+func TestCreateTaskWithLinks(t *testing.T) {
+	e := linkEnv(t, 6)
+	e.link("PROJ-2", parent, "PROJ-6") // replaced by the child link below
+	e.clock.Advance(time.Hour)
+
+	got, err := e.svc.CreateTask("PROJ", tracker.NewTask{Summary: "new", Status: todo, Links: []tracker.NewLink{
+		{Kind: related, TaskID: "PROJ-5"},
+		{Kind: blockedBy, TaskID: "PROJ-4"},
+		{Kind: blocks, TaskID: "PROJ-3"},
+		{Kind: child, TaskID: "PROJ-2"},
+		{Kind: parent, TaskID: "PROJ-1"},
+		// Repeats are not errors.
+		{Kind: parent, TaskID: "PROJ-1"},
+		{Kind: blocks, TaskID: "PROJ-3"},
+		{Kind: related, TaskID: "PROJ-5"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "returned", got, e.detail("PROJ-7"))
+	equal(t, "links", e.resolved("PROJ-7"), []linked{
+		{parent, "PROJ-1"}, {child, "PROJ-2"}, {blocks, "PROJ-3"}, {blockedBy, "PROJ-4"}, {related, "PROJ-5"},
+	})
+	equal(t, "comments", len(got.Task.Comments), 0)
+	equal(t, "old parent", e.resolved("PROJ-6"), []linked(nil))
+	for _, id := range []string{"PROJ-2", "PROJ-4"} {
+		equal(t, id+" updated_at", e.detail(id).Task.UpdatedAt, start)
+	}
+}
+
+func TestCreateTaskWithABadLinkCreatesNothing(t *testing.T) {
+	// PROJ-2 is the parent of PROJ-1. The new task would be PROJ-4.
+	for _, tc := range []struct {
+		name  string
+		links []tracker.NewLink
+		want  error
+		entry string
+	}{
+		{"two different parents", []tracker.NewLink{{Kind: parent, TaskID: "PROJ-1"}, {Kind: parent, TaskID: "PROJ-3"}}, tracker.ErrInvalid, "links[1]: "},
+		{"cycle, parent first", []tracker.NewLink{{Kind: parent, TaskID: "PROJ-1"}, {Kind: child, TaskID: "PROJ-2"}}, tracker.ErrCycle, "links[1]: "},
+		{"cycle, child first", []tracker.NewLink{{Kind: child, TaskID: "PROJ-2"}, {Kind: parent, TaskID: "PROJ-1"}}, tracker.ErrCycle, "links[1]: "},
+		{"self link", []tracker.NewLink{{Kind: related, TaskID: "PROJ-4"}}, tracker.ErrInvalid, "links[0]: "},
+		{"another project's task", []tracker.NewLink{{Kind: blocks, TaskID: "OTHER-1"}}, tracker.ErrInvalid, "links[0]: "},
+		{"unknown task after good ones", []tracker.NewLink{
+			{Kind: child, TaskID: "PROJ-3"}, {Kind: blockedBy, TaskID: "PROJ-1"}, {Kind: blocks, TaskID: "PROJ-9"},
+		}, tracker.ErrInvalid, "links[2]: "},
+		{"malformed ID", []tracker.NewLink{{Kind: blocks, TaskID: "proj-1"}}, tracker.ErrInvalid, "links[0]: "},
+		{"unknown kind", []tracker.NewLink{{Kind: "duplicates", TaskID: "PROJ-1"}}, tracker.ErrInvalid, "links[0]: "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := linkEnv(t, 3)
+			e.project("OTHER")
+			e.tasks("OTHER", 1, todo)
+			e.link("PROJ-1", parent, "PROJ-2")
+			before := e.snapshot() // includes the next task number
+
+			_, err := e.svc.CreateTask("PROJ", tracker.NewTask{Summary: "new", Status: todo, Links: tc.links})
+			wantErr(t, err, tc.want)
+			if errors.Is(err, tracker.ErrNotFound) {
+				t.Errorf("error %v matches ErrNotFound, which must only mean the project", err)
+			}
+			if !strings.Contains(err.Error(), tc.entry) {
+				t.Errorf("error %v doesn't name the entry %q", err, tc.entry)
+			}
+			equal(t, "store", e.snapshot(), before)
+		})
+	}
+}
+
+// With gaps in the stored ranks, creating a task also saves its neighbours. One that links to the new task must not
+// be saved before it exists.
+func TestCreateTaskWithLinksFromRenumberedTasks(t *testing.T) {
+	e := newEnv(t)
+	e.seedRanks(3, 5)
+	_, err := e.svc.CreateTask("PROJ", tracker.NewTask{Summary: "new", Status: todo, Links: []tracker.NewLink{
+		{Kind: child, TaskID: "PROJ-1"}, {Kind: blockedBy, TaskID: "PROJ-2"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "links", e.resolved("PROJ-3"), []linked{{child, "PROJ-1"}, {blockedBy, "PROJ-2"}})
+	equal(t, "todo", e.columns("PROJ")[todo], []string{"PROJ-1", "PROJ-2", "PROJ-3"})
 }

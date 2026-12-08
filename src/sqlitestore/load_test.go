@@ -121,6 +121,9 @@ func TestInvalidRowsNameTheRow(t *testing.T) {
 			if !errors.Is(err, tracker.ErrInvalid) {
 				t.Errorf("load = %v, want it to wrap ErrInvalid", err)
 			}
+			if !errors.Is(err, tracker.ErrCorrupt) {
+				t.Errorf("load = %v, want it to wrap ErrCorrupt", err)
+			}
 		})
 	}
 }
@@ -135,6 +138,38 @@ func TestParentCycleByHandIsReported(t *testing.T) {
 	}
 	if err := svc.AddLink("PROJ-3", tracker.LinkParent, "PROJ-1"); !errors.Is(err, tracker.ErrCycle) {
 		t.Fatalf("AddLink = %v, want ErrCycle", err)
+	}
+}
+
+func TestCreateTaskWithLinksSatisfiesForeignKeys(t *testing.T) {
+	s := newStore(t)
+	seed(t, s, "PROJ", 2)
+	exec(t, s, `UPDATE tasks SET rank = rank + 3`) // gaps, so the neighbours are saved too
+	svc := tracker.NewService(s, tracker.SystemClock{})
+
+	created, err := svc.CreateTask(
+		"PROJ",
+		tracker.NewTask{
+			Summary: "new",
+			Status:  tracker.StatusTodo,
+			Links: []tracker.NewLink{
+				{Kind: tracker.LinkChild, TaskID: "PROJ-1"},
+				{Kind: tracker.LinkBlockedBy, TaskID: "PROJ-2"},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := svc.Task("PROJ-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(created, stored) {
+		t.Errorf("CreateTask returned\n%+v\nstored\n%+v", created, stored)
+	}
+	if len(stored.Links) != 2 {
+		t.Errorf("links = %+v, want 2", stored.Links)
 	}
 }
 

@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -35,13 +36,28 @@ type NewTask struct {
 	Summary     string
 	Description string
 	Status      Status
+	Links       []NewLink
+}
+
+// NewLink is a link from a new task: "new task Kind TaskID".
+type NewLink struct {
+	Kind   LinkKind
+	TaskID string
+}
+
+// TaskPatch changes the fields that aren't nil.
+type TaskPatch struct {
+	Summary       *string
+	Description   *string
+	Status        *Status
+	BaseUpdatedAt time.Time // the version edit started from; it detects edits made elsewhere
 }
 
 type TaskUpdate struct {
 	Summary       string
 	Description   string
 	Status        Status
-	BaseUpdatedAt time.Time // The version edit started from; it detects edits made elsewhere.
+	BaseUpdatedAt time.Time // the version edit started from; it detects edits made elsewhere
 }
 
 func (s *Service) Board(key string) (Board, error) {
@@ -78,19 +94,24 @@ func (s *Service) Task(id string) (TaskDetail, error) {
 		if err != nil {
 			return err
 		}
-		t := tasks[i]
-		slices.SortFunc(t.Comments, func(a, b Comment) int { return cmp.Compare(a.ID, b.ID) })
-		links, err := resolveLinks(t, tasks)
-		if err != nil {
-			return err
-		}
-		d = TaskDetail{Task: t, Links: links}
-		return nil
+		d, err = detailOf(tasks, i)
+		return err
 	})
 	if err != nil {
 		return TaskDetail{}, fmt.Errorf("load task: %w", err)
 	}
 	return d, nil
+}
+
+// detailOf is tasks[i] with its comments sorted and its links resolved against the project's tasks.
+func detailOf(tasks []Task, i int) (TaskDetail, error) {
+	t := tasks[i]
+	slices.SortFunc(t.Comments, func(a, b Comment) int { return cmp.Compare(a.ID, b.ID) })
+	links, err := resolveLinks(t, tasks)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	return TaskDetail{Task: t, Links: links}, nil
 }
 
 func resolveLinks(t Task, tasks []Task) ([]LinkedTask, error) {
@@ -103,7 +124,8 @@ func resolveLinks(t Task, tasks []Task) ([]LinkedTask, error) {
 	add := func(kind LinkKind, otherID string) error {
 		o, ok := byID[otherID]
 		if !ok {
-			return fmt.Errorf("task %q: %s link to unknown task %q: %w", t.ID, kind, otherID, ErrInvalid)
+			// Only stored data can hold such a link: the service never writes one.
+			return fmt.Errorf("task %q: %s link to unknown task %q: %w: %w", t.ID, kind, otherID, ErrInvalid, ErrCorrupt)
 		}
 		if seen[kind] == nil {
 			seen[kind] = map[string]bool{}
@@ -159,8 +181,10 @@ func resolveLinks(t Task, tasks []Task) ([]LinkedTask, error) {
 	return out, nil
 }
 
-func (s *Service) CreateTask(key string, nt NewTask) (Task, error) {
-	var created Task
+// CreateTask creates a task and its links in one transaction: if a link fails, nothing is created.
+// ErrNotFound always means the project.
+func (s *Service) CreateTask(key string, nt NewTask) (TaskDetail, error) {
+	var created TaskDetail
 	err := s.store.Update(func(tx Tx) error {
 		if err := ValidateSummary(nt.Summary); err != nil {
 			return err
@@ -194,60 +218,121 @@ func (s *Service) CreateTask(key string, nt NewTask) (Task, error) {
 		}
 		tasks = append(tasks, t)
 		i := len(tasks) - 1
+		// The new task is saved first, because other tasks may link to it by the time they are saved.
+		changed := changeSet{i}
 		// The column is renumbered too, in case stored ranks have gaps.
-		changed := placeInColumn(tasks, i, t.Status, math.MaxInt)
+		for _, j := range placeInColumn(tasks, i, t.Status, math.MaxInt) {
+			changed.add(j)
+		}
+		if err := linkNewTask(tasks, i, nt.Links, &changed); err != nil {
+			return err
+		}
 		if err := saveTasks(tx, tasks, changed); err != nil {
 			return err
 		}
-		created = tasks[i]
-		return nil
+		created, err = detailOf(tasks, i)
+		return err
 	})
 	if err != nil {
-		return Task{}, fmt.Errorf("create task: %w", err)
+		return TaskDetail{}, fmt.Errorf("create task: %w", err)
 	}
 	return created, nil
 }
 
-func (s *Service) UpdateTask(id string, u TaskUpdate) (Task, error) {
-	var updated Task
-	err := s.store.Update(func(tx Tx) error {
-		if err := ValidateSummary(u.Summary); err != nil {
-			return err
+// linkNewTask adds the links of the new task tasks[i], in the order given, and adds the tasks that then need saving
+// to changed. Every error names its entry.
+func linkNewTask(tasks []Task, i int, links []NewLink, changed *changeSet) error {
+	for n, l := range links {
+		// AddLink replaces a parent, but two in one request contradict each other.
+		if p := tasks[i].Links.Parent; l.Kind == LinkParent && p != "" && p != l.TaskID {
+			return fmt.Errorf("links[%d]: a task has only one parent, and %q is already given: %w", n, p, ErrInvalid)
 		}
-		if !u.Status.Valid() {
-			return fmt.Errorf("invalid status %q: %w", u.Status, ErrInvalid)
+		declarer, added, err := addLink(tasks, i, l.Kind, l.TaskID)
+		if errors.Is(err, ErrNotFound) {
+			// Not wrapped: ErrNotFound from CreateTask must only ever mean the project.
+			err = fmt.Errorf("task %q does not exist: %w", l.TaskID, ErrInvalid)
+		}
+		if err != nil {
+			return fmt.Errorf("links[%d]: %w", n, err)
+		}
+		if added {
+			changed.add(declarer)
+		}
+	}
+	return nil
+}
+
+// UpdateTask is PatchTask with all three fields set, so the two can't drift apart.
+func (s *Service) UpdateTask(id string, u TaskUpdate) (Task, error) {
+	d, err := s.PatchTask(id, TaskPatch{
+		Summary:       &u.Summary,
+		Description:   &u.Description,
+		Status:        &u.Status,
+		BaseUpdatedAt: u.BaseUpdatedAt,
+	})
+	if err != nil {
+		return Task{}, err
+	}
+	return d.Task, nil
+}
+
+// PatchTask applies the fields of p that aren't nil to the stored task. If nothing differs, nothing is written, even
+// when p.BaseUpdatedAt is out of date. Otherwise a stale base is a *ConflictError.
+func (s *Service) PatchTask(id string, p TaskPatch) (TaskDetail, error) {
+	var out TaskDetail
+	err := s.store.Update(func(tx Tx) error {
+		if p.Summary != nil {
+			if err := ValidateSummary(*p.Summary); err != nil {
+				return err
+			}
+		}
+		if p.Status != nil && !p.Status.Valid() {
+			return fmt.Errorf("invalid status %q: %w", *p.Status, ErrInvalid)
 		}
 		tasks, i, err := loadTask(tx, id)
 		if err != nil {
 			return err
 		}
 		t := &tasks[i]
-		summary := strings.TrimSpace(u.Summary)
-		if t.Summary == summary && t.Description == u.Description && t.Status == u.Status {
-			updated = *t
-			return nil
+		summary, desc, status := t.Summary, t.Description, t.Status
+		if p.Summary != nil {
+			summary = strings.TrimSpace(*p.Summary)
 		}
-		if !t.UpdatedAt.Equal(u.BaseUpdatedAt) {
-			return fmt.Errorf("task %q: %w", id, ErrConflict)
+		if p.Description != nil {
+			desc = *p.Description
 		}
-		t.Summary, t.Description = summary, u.Description
+		if p.Status != nil {
+			status = *p.Status
+		}
+		if t.Summary == summary && t.Description == desc && t.Status == status {
+			out, err = detailOf(tasks, i)
+			return err
+		}
+		if !t.UpdatedAt.Equal(p.BaseUpdatedAt) {
+			current, err := detailOf(tasks, i)
+			if err != nil {
+				return err
+			}
+			return &ConflictError{Current: current}
+		}
+		t.Summary, t.Description = summary, desc
 		t.UpdatedAt = s.timestamp()
 		changed := changeSet{i}
-		if t.Status != u.Status {
-			for _, j := range placeInColumn(tasks, i, u.Status, math.MaxInt) {
+		if t.Status != status {
+			for _, j := range placeInColumn(tasks, i, status, math.MaxInt) {
 				changed.add(j)
 			}
 		}
 		if err := saveTasks(tx, tasks, changed); err != nil {
 			return err
 		}
-		updated = tasks[i]
-		return nil
+		out, err = detailOf(tasks, i)
+		return err
 	})
 	if err != nil {
-		return Task{}, fmt.Errorf("update task: %w", err)
+		return TaskDetail{}, fmt.Errorf("update task: %w", err)
 	}
-	return updated, nil
+	return out, nil
 }
 
 // MoveTask puts a task at index position of column status. position is the task's final index, counted without the task

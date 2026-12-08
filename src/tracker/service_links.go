@@ -5,72 +5,98 @@ import (
 	"slices"
 )
 
-// linkEnds checks a link between id and otherID and returns the project's tasks with the indexes of the declaring task
-// and the target, as Declared maps them.
-func linkEnds(tx Tx, id string, kind LinkKind, otherID string) (tasks []Task, declarer, target int, stored LinkKind, err error) {
+func checkLinkKind(kind LinkKind) error {
 	if !kind.Valid() {
-		return nil, 0, 0, "", fmt.Errorf("invalid link kind %q: %w", kind, ErrInvalid)
+		return fmt.Errorf("invalid link kind %q: %w", kind, ErrInvalid)
 	}
-	tasks, i, err := loadTask(tx, id)
-	if err != nil {
-		return nil, 0, 0, "", err
+	return nil
+}
+
+// loadForLink checks kind, then loads the project of task id.
+func loadForLink(tx Tx, id string, kind LinkKind) ([]Task, int, error) {
+	if err := checkLinkKind(kind); err != nil {
+		return nil, 0, err
 	}
+	return loadTask(tx, id)
+}
+
+// linkEnds checks a link "tasks[i] kind otherID" within the project's tasks, and returns the indexes of the declaring
+// task and the target, as Declared maps them.
+func linkEnds(tasks []Task, i int, kind LinkKind, otherID string) (declarer, target int, stored LinkKind, err error) {
+	if err := checkLinkKind(kind); err != nil {
+		return 0, 0, "", err
+	}
+	id := tasks[i].ID
 	if otherID == id {
-		return nil, 0, 0, "", fmt.Errorf("task %q cannot link to itself: %w", id, ErrInvalid)
+		return 0, 0, "", fmt.Errorf("task %q cannot link to itself: %w", id, ErrInvalid)
 	}
 	otherKey, _, err := ParseID(otherID)
 	if err != nil {
-		return nil, 0, 0, "", err
+		return 0, 0, "", err
 	}
 	if otherKey != tasks[i].ProjectKey {
-		return nil, 0, 0, "", fmt.Errorf("task %q cannot link to %q in another project: %w", id, otherID, ErrInvalid)
+		return 0, 0, "", fmt.Errorf("task %q cannot link to %q in another project: %w", id, otherID, ErrInvalid)
 	}
 	j := slices.IndexFunc(tasks, func(t Task) bool { return t.ID == otherID })
 	if j < 0 {
-		return nil, 0, 0, "", fmt.Errorf("task %q: %w", otherID, ErrNotFound)
+		return 0, 0, "", fmt.Errorf("task %q: %w", otherID, ErrNotFound)
 	}
 	declarerID, stored, _, _ := Declared(id, kind, otherID)
 	if declarerID == id {
-		return tasks, i, j, stored, nil
+		return i, j, stored, nil
 	}
-	return tasks, j, i, stored, nil
+	return j, i, stored, nil
+}
+
+// addLink applies the rules for adding the link "tasks[i] kind otherID" to the project's loaded tasks. It saves
+// nothing: declarer is the index of the task that stores the link, and added is false if it was already there.
+func addLink(tasks []Task, i int, kind LinkKind, otherID string) (declarer int, added bool, err error) {
+	di, ti, stored, err := linkEnds(tasks, i, kind, otherID)
+	if err != nil {
+		return 0, false, err
+	}
+	decl, target := &tasks[di], &tasks[ti]
+	switch stored {
+	case LinkParent:
+		if decl.Links.Parent == target.ID {
+			return di, false, nil
+		}
+		parentOf := func(taskID string) string {
+			if k := slices.IndexFunc(tasks, func(o Task) bool { return o.ID == taskID }); k >= 0 {
+				return tasks[k].Links.Parent
+			}
+			return ""
+		}
+		if err := CheckParentCycle(parentOf, decl.ID, target.ID); err != nil {
+			return 0, false, err
+		}
+		decl.Links.Parent = target.ID
+	case LinkBlocks:
+		if slices.Contains(decl.Links.Blocks, target.ID) {
+			return di, false, nil
+		}
+		decl.Links.Blocks = append(decl.Links.Blocks, target.ID)
+	case LinkRelated:
+		// Related is symmetric, so either direction is the same link.
+		if slices.Contains(decl.Links.Related, target.ID) || slices.Contains(target.Links.Related, decl.ID) {
+			return di, false, nil
+		}
+		decl.Links.Related = append(decl.Links.Related, target.ID)
+	}
+	return di, true, nil
 }
 
 func (s *Service) AddLink(id string, kind LinkKind, otherID string) error {
 	err := s.store.Update(func(tx Tx) error {
-		tasks, di, ti, stored, err := linkEnds(tx, id, kind, otherID)
+		tasks, i, err := loadForLink(tx, id, kind)
 		if err != nil {
 			return err
 		}
-		decl, target := &tasks[di], &tasks[ti]
-		switch stored {
-		case LinkParent:
-			if decl.Links.Parent == target.ID {
-				return nil
-			}
-			parentOf := func(taskID string) string {
-				if k := slices.IndexFunc(tasks, func(o Task) bool { return o.ID == taskID }); k >= 0 {
-					return tasks[k].Links.Parent
-				}
-				return ""
-			}
-			if err := CheckParentCycle(parentOf, decl.ID, target.ID); err != nil {
-				return err
-			}
-			decl.Links.Parent = target.ID
-		case LinkBlocks:
-			if slices.Contains(decl.Links.Blocks, target.ID) {
-				return nil
-			}
-			decl.Links.Blocks = append(decl.Links.Blocks, target.ID)
-		case LinkRelated:
-			// Related is symmetric, so either direction is the same link.
-			if slices.Contains(decl.Links.Related, target.ID) || slices.Contains(target.Links.Related, decl.ID) {
-				return nil
-			}
-			decl.Links.Related = append(decl.Links.Related, target.ID)
+		declarer, added, err := addLink(tasks, i, kind, otherID)
+		if err != nil || !added {
+			return err
 		}
-		return saveTask(tx, *decl)
+		return saveTask(tx, tasks[declarer])
 	})
 	if err != nil {
 		return fmt.Errorf("add link: %w", err)
@@ -80,7 +106,11 @@ func (s *Service) AddLink(id string, kind LinkKind, otherID string) error {
 
 func (s *Service) RemoveLink(id string, kind LinkKind, otherID string) error {
 	err := s.store.Update(func(tx Tx) error {
-		tasks, di, ti, stored, err := linkEnds(tx, id, kind, otherID)
+		tasks, i, err := loadForLink(tx, id, kind)
+		if err != nil {
+			return err
+		}
+		di, ti, stored, err := linkEnds(tasks, i, kind, otherID)
 		if err != nil {
 			return err
 		}

@@ -268,6 +268,7 @@ func TestTaskReportsALinkItCannotResolve(t *testing.T) {
 	}
 	_, err = e.svc.Task("PROJ-1")
 	wantErr(t, err, tracker.ErrInvalid)
+	wantErr(t, err, tracker.ErrCorrupt)
 }
 
 func TestAddParentReportsACycleMadeByHand(t *testing.T) {

@@ -22,18 +22,11 @@ func (s *Service) ListProjects() ([]ProjectSummary, error) {
 		slices.SortFunc(projects, func(a, b Project) int { return strings.Compare(a.Key, b.Key) })
 		out = make([]ProjectSummary, 0, len(projects))
 		for _, p := range projects {
-			tasks, err := tx.LoadTasks(p.Key)
+			sum, err := summarize(tx, p)
 			if err != nil {
 				return err
 			}
-			counts := make(map[Status]int, len(Statuses))
-			for _, st := range Statuses {
-				counts[st] = 0
-			}
-			for _, t := range tasks {
-				counts[t.Status]++
-			}
-			out = append(out, ProjectSummary{Project: p, Counts: counts})
+			out = append(out, sum)
 		}
 		return nil
 	})
@@ -41,6 +34,38 @@ func (s *Service) ListProjects() ([]ProjectSummary, error) {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
 	return out, nil
+}
+
+func (s *Service) Project(key string) (ProjectSummary, error) {
+	var out ProjectSummary
+	err := s.store.View(func(tx Tx) error {
+		p, err := loadProject(tx, key)
+		if err != nil {
+			return err
+		}
+		out, err = summarize(tx, p)
+		return err
+	})
+	if err != nil {
+		return ProjectSummary{}, fmt.Errorf("load project: %w", err)
+	}
+	return out, nil
+}
+
+// summarize counts project's tasks per status. Every status has a count, even if it is 0.
+func summarize(tx Tx, p Project) (ProjectSummary, error) {
+	tasks, err := tx.LoadTasks(p.Key)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	counts := make(map[Status]int, len(Statuses))
+	for _, st := range Statuses {
+		counts[st] = 0
+	}
+	for _, t := range tasks {
+		counts[t.Status]++
+	}
+	return ProjectSummary{Project: p, Counts: counts}, nil
 }
 
 func (s *Service) CreateProject(key, name string) (Project, error) {

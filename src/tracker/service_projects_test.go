@@ -131,3 +131,24 @@ func TestDeleteProject(t *testing.T) {
 	}
 	wantErr(t, e.svc.DeleteProject("PROJ"), tracker.ErrNotFound)
 }
+
+func TestProject(t *testing.T) {
+	e := newEnv(t)
+	e.project("PROJ")
+	e.project("OTHER")
+	e.tasks("PROJ", 2, tracker.StatusTodo)
+	e.tasks("PROJ", 1, tracker.StatusInReview)
+	e.tasks("OTHER", 1, tracker.StatusTodo)
+
+	got, err := e.svc.Project("PROJ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "project", got, tracker.ProjectSummary{
+		Project: tracker.Project{Key: "PROJ", Name: "Project PROJ", NextTaskNumber: 4},
+		Counts:  map[tracker.Status]int{tracker.StatusTodo: 2, tracker.StatusInProgress: 0, tracker.StatusInReview: 1, tracker.StatusDone: 0},
+	})
+
+	_, err = e.svc.Project("NOPE")
+	wantErr(t, err, tracker.ErrNotFound)
+}

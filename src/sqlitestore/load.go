@@ -22,7 +22,7 @@ func (x *storeTx) LoadProjects() ([]tracker.Project, error) {
 			NextTaskNumber: int(d.integer(2, "next_task_number")),
 		}
 		if err := d.check(p.Validate); err != nil {
-			return fmt.Errorf("projects row %q: %w", d.name(0), err)
+			return corrupt(fmt.Sprintf("projects row %q", d.name(0)), err)
 		}
 		out = append(out, p)
 		return nil
@@ -63,7 +63,7 @@ func (x *storeTx) loadTasks(projectKey string) ([]tracker.Task, error) {
 			UpdatedAt:   d.time(8, "updated_at"),
 		}
 		if err := d.check(t.Validate); err != nil {
-			return fmt.Errorf("tasks row %q: %w", d.name(0), err)
+			return corrupt(fmt.Sprintf("tasks row %q", d.name(0)), err)
 		}
 		tasks = append(tasks, t)
 		return nil
@@ -119,7 +119,7 @@ func (x *storeTx) loadLinks(projectKey string, byID map[string]*tracker.Task) er
 			return nil
 		})
 		if err != nil {
-			return fmt.Errorf("links row %q: %w", fmt.Sprintf("%s %s %s", d.name(0), d.name(1), d.name(2)), err)
+			return corrupt(fmt.Sprintf("links row %q", fmt.Sprintf("%s %s %s", d.name(0), d.name(1), d.name(2))), err)
 		}
 		return nil
 	})
@@ -144,12 +144,18 @@ func (x *storeTx) loadComments(projectKey string, byID map[string]*tracker.Task)
 		}
 		taskID := d.text(1, "task_id")
 		if err := d.check(c.Validate); err != nil {
-			return fmt.Errorf("comments row %s: %w", d.name(0), err)
+			return corrupt(fmt.Sprintf("comments row %s", d.name(0)), err)
 		}
 		t := byID[taskID]
 		t.Comments = append(t.Comments, c)
 		return nil
 	})
+}
+
+// corrupt is the error for a stored row that fails validation. err already wraps ErrInvalid; ErrCorrupt tells it
+// apart from invalid input.
+func corrupt(row string, err error) error {
+	return fmt.Errorf("%s: %w: %w", row, err, tracker.ErrCorrupt)
 }
 
 // eachRow scans every row as n raw values and calls fn with a decoder for it.

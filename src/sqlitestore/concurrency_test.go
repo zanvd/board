@@ -30,7 +30,7 @@ func TestConcurrentCreateTask(t *testing.T) {
 					errs <- err
 					return
 				}
-				ids <- tk.ID
+				ids <- tk.Task.ID
 			})
 		}
 	}

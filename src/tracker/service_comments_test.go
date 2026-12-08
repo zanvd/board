@@ -151,3 +151,23 @@ func TestTaskSortsCommentsByID(t *testing.T) {
 	}
 	equal(t, "IDs", ids, []int64{1, 2, 3})
 }
+
+func TestAddCommentChecksTheAuthor(t *testing.T) {
+	e := newEnv(t)
+	e.project("PROJ")
+	e.task("PROJ", "task", todo)
+
+	c, err := e.svc.AddComment("PROJ-1", " \tann smith \n", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "author", c.Author, "ann smith")
+	equal(t, "stored author", e.detail("PROJ-1").Task.Comments[0].Author, "ann smith")
+	before := e.snapshot()
+
+	for _, author := range []string{"", " \t\n", "ann\nbob", "ann\rbob"} {
+		_, err := e.svc.AddComment("PROJ-1", author, "body")
+		wantErr(t, err, tracker.ErrInvalid)
+	}
+	equal(t, "store", e.snapshot(), before)
+}

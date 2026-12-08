@@ -14,6 +14,10 @@ func trimBody(body string) string {
 func (s *Service) AddComment(id, author, body string) (Comment, error) {
 	var c Comment
 	err := s.store.Update(func(tx Tx) error {
+		author := strings.TrimSpace(author)
+		if err := ValidateAuthor(author); err != nil {
+			return err
+		}
 		body := trimBody(body)
 		if err := ValidateCommentBody(body); err != nil {
 			return err

@@ -38,11 +38,11 @@ func (e *env) project(key string) {
 
 func (e *env) task(key, summary string, status tracker.Status) tracker.Task {
 	e.t.Helper()
-	t, err := e.svc.CreateTask(key, tracker.NewTask{Summary: summary, Status: status})
+	d, err := e.svc.CreateTask(key, tracker.NewTask{Summary: summary, Status: status})
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	return t
+	return d.Task
 }
 
 func (e *env) tasks(key string, n int, status tracker.Status) {

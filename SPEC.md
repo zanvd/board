@@ -835,7 +835,8 @@ The API needs a few small additions to `tracker` and `sqlitestore`. The TUI keep
   - `CreateTask` with links:
     - each kind, including `child` replacing the other task's parent
     - resolved links in the result
-    - a repeated link, two different parents, a cycle, a self link, another project's task and an unknown task, each leaving nothing created and the next task number unchanged
+    - a repeated link, which is not an error
+    - two different parents, a cycle, a self link, another project's task and an unknown task, each leaving nothing created and the next task number unchanged
   - The existing `AddLink` tests pass unchanged after the rules move into the helper.
   - Author validation.
   - The existing `UpdateTask` tests pass unchanged.
