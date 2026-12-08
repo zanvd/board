@@ -51,13 +51,12 @@ func (f *fixture) stored(t *testing.T, id string) tracker.TaskDetail {
 }
 
 // updateElsewhere changes task id as another window would: a second later, followed by the watch signal.
-func (f *fixture) updateElsewhere(t *testing.T, id string, change func(*tracker.TaskUpdate)) {
+func (f *fixture) updateElsewhere(t *testing.T, id string, change func(*tracker.TaskPatch)) {
 	t.Helper()
-	cur := f.stored(t, id).Task
-	u := tracker.TaskUpdate{Summary: cur.Summary, Description: cur.Description, Status: cur.Status, BaseUpdatedAt: cur.UpdatedAt}
-	change(&u)
+	p := tracker.TaskPatch{BaseUpdatedAt: f.stored(t, id).Task.UpdatedAt}
+	change(&p)
 	f.clock.Advance(time.Second)
-	if _, err := f.svc.UpdateTask(id, u); err != nil {
+	if _, err := f.svc.PatchTask(id, p); err != nil {
 		t.Fatal(err)
 	}
 	f.send(dataChangedMsg{})
@@ -209,6 +208,46 @@ func TestTaskSave(t *testing.T) {
 	}
 }
 
+func TestTaskSaveShowsTheSavedLinksAndCommentsWithoutReadingThemBack(t *testing.T) {
+	f := newTaskFixture(t, todo, todo)
+	ts := f.task()
+	// Added elsewhere, with no watch signal yet, so the right pane doesn't list them yet.
+	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
+	c := f.comment(t, "PROJ-1", "Hello")
+	if len(ts.items) != 0 {
+		t.Fatalf("the pane lists %d items before the save", len(ts.items))
+	}
+	ts.setFocus(focusSummary)
+	f.typeKeys("!")
+
+	// PatchTask's transaction ends with the save, so any store call after it is a read-back.
+	var saved bool
+	var after []string
+	f.store.FailOn(func(op, arg string) error {
+		if saved {
+			after = append(after, op+" "+arg)
+		}
+		saved = saved || op == "SaveTask"
+		return nil
+	})
+	f.send(keyCtrl('s'))
+	f.store.FailOn(nil)
+	if !saved || len(after) != 0 {
+		t.Errorf("saved %v, store calls after the save %q; want a save and nothing read back", saved, after)
+	}
+	if f.m.status != "Saved PROJ-1" || f.m.statusErr {
+		t.Errorf("status = %q", f.m.status)
+	}
+	var keys []string
+	for _, it := range ts.items {
+		keys = append(keys, it.key())
+	}
+	want := []string{paneItem{isLink: true, link: f.stored(t, "PROJ-1").Links[0]}.key(), paneItem{comment: c}.key()}
+	if !reflect.DeepEqual(keys, want) {
+		t.Errorf("pane items %q, want %q", keys, want)
+	}
+}
+
 func TestTaskCommandLettersAreTypedInTextFields(t *testing.T) {
 	f := newTaskFixture(t, todo, todo)
 	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
@@ -265,7 +304,7 @@ func TestTaskSaveWithoutUnsavedChangesShowsStoredValues(t *testing.T) {
 	ts := f.task()
 	ts.setFocus(focusSummary)
 	f.typeKeys("!")
-	f.updateElsewhere(t, "PROJ-1", func(u *tracker.TaskUpdate) { u.Description = "theirs" })
+	f.updateElsewhere(t, "PROJ-1", func(p *tracker.TaskPatch) { p.Description = new("theirs") })
 	f.send(tea.KeyPressMsg{Code: tea.KeyBackspace}) // the draft equals its base again
 	if ts.Unsaved() {
 		t.Fatal("the draft is unsaved after undoing the edit")
@@ -339,7 +378,7 @@ func TestTaskConflictDialog(t *testing.T) {
 		ts.setFocus(focusSummary)
 		f.typeKeys(" mine")
 		ts.setFocus(focusPane)
-		f.updateElsewhere(t, "PROJ-1", func(u *tracker.TaskUpdate) { u.Description = "theirs" })
+		f.updateElsewhere(t, "PROJ-1", func(p *tracker.TaskPatch) { p.Description = new("theirs") })
 		if ts.summary.Value() != "Summary 1 mine" || ts.desc.Value() != "" {
 			t.Fatalf("the refresh changed the draft: %q %q", ts.summary.Value(), ts.desc.Value())
 		}
@@ -419,8 +458,8 @@ func TestTaskConflictDialog(t *testing.T) {
 func TestTaskLiveRefreshWithoutUnsavedChangesShowsStoredValues(t *testing.T) {
 	f := newTaskFixture(t, todo, todo)
 	ts := f.task()
-	f.updateElsewhere(t, "PROJ-1", func(u *tracker.TaskUpdate) {
-		u.Summary, u.Description, u.Status = "Renamed", "New text", done
+	f.updateElsewhere(t, "PROJ-1", func(p *tracker.TaskPatch) {
+		p.Summary, p.Description, p.Status = new("Renamed"), new("New text"), new(done)
 	})
 	if ts.summary.Value() != "Renamed" || ts.desc.Value() != "New text" || ts.status != done {
 		t.Errorf("draft %q %q %s, want the stored values", ts.summary.Value(), ts.desc.Value(), ts.status)
@@ -633,7 +672,7 @@ func TestTaskOpenLinkedTaskWithUnsavedChangesAsks(t *testing.T) {
 	t.Run("save with a conflict stays", func(t *testing.T) {
 		f, ts := setup(t)
 		f.send(keyEsc)
-		f.updateElsewhere(t, "PROJ-1", func(u *tracker.TaskUpdate) { u.Description = "theirs" })
+		f.updateElsewhere(t, "PROJ-1", func(p *tracker.TaskPatch) { p.Description = new("theirs") })
 		f.send(keyEnter)
 		f.send(dialogButtonMsg{label: "Save"})
 		if f.m.top() != ts || f.m.dialog == nil || f.m.dialog.title != "PROJ-1 changed in another window" {
@@ -690,24 +729,32 @@ func TestTaskSaveQuestionWhenATaskIsDeletedElsewhere(t *testing.T) {
 		}
 	})
 
-	t.Run("this task is gone right after saving", func(t *testing.T) {
-		// The save succeeds, but reading PROJ-1 back finds it gone, as if another window deleted it in between. The
-		// root goes back to the board, and the linked task must not replace the board.
-		f, ts := setup(t)
-		saved := false
-		f.store.FailOn(func(op, _ string) error {
-			if op == "SaveTask" {
-				saved = true
-			}
-			if saved && op == "LoadTasks" && f.m.top() == ts {
-				return fmt.Errorf("task PROJ-1: %w", tracker.ErrNotFound)
-			}
-			return nil
-		})
+	t.Run("this task is deleted right after saving", func(t *testing.T) {
+		// Nothing is read back after the save, so the next step runs. The deletion arrives with the next watch signal,
+		// like any other change made elsewhere.
+		f, _ := setup(t)
 		f.send(dialogButtonMsg{label: "Save"})
-		f.store.FailOn(nil)
-		if crumbs(f.m) != "Projects > PROJ" {
-			t.Errorf("stack = %s, want the board", crumbs(f.m))
+		if got := f.stored(t, "PROJ-1").Task.Summary; got != "Summary 1!" {
+			t.Errorf("stored summary %q, want the draft saved", got)
+		}
+		if f.m.status != "Saved PROJ-1" || f.m.statusErr {
+			t.Errorf("status = %q, want Saved PROJ-1", f.m.status)
+		}
+		if f.m.dialog != nil || crumbs(f.m) != "Projects > PROJ > PROJ-2" {
+			t.Fatalf("stack = %s, dialog %v; want PROJ-2 in place of PROJ-1", crumbs(f.m), f.m.dialog != nil)
+		}
+		if len(f.task().items) != 1 {
+			t.Fatalf("PROJ-2's pane lists %d items, want its link to PROJ-1", len(f.task().items))
+		}
+		if err := f.svc.DeleteTask("PROJ-1"); err != nil {
+			t.Fatal(err)
+		}
+		f.send(dataChangedMsg{})
+		if crumbs(f.m) != "Projects > PROJ > PROJ-2" {
+			t.Errorf("stack = %s, want PROJ-2 still open", crumbs(f.m))
+		}
+		if len(f.task().items) != 0 {
+			t.Error("PROJ-2's pane still lists PROJ-1")
 		}
 	})
 }
@@ -1208,7 +1255,7 @@ func TestTaskExternalEditor(t *testing.T) {
 		ed := &fakeEditor{write: "Text\n"}
 		f := newTaskFixture(t, todo)
 		f.m.env.deps.Editor = ed
-		f.updateElsewhere(t, "PROJ-1", func(u *tracker.TaskUpdate) { u.Description = "Text" })
+		f.updateElsewhere(t, "PROJ-1", func(p *tracker.TaskPatch) { p.Description = new("Text") })
 		ts := f.task()
 		if ts.desc.Value() != "Text" || ts.Unsaved() {
 			t.Fatalf("description %q, unsaved %v; want the stored description", ts.desc.Value(), ts.Unsaved())
@@ -1315,7 +1362,7 @@ func TestTaskLongSummaryStaysOnOneLine(t *testing.T) {
 	f := newBoardFixture(t, todo)
 	long := "BEGIN " + strings.Repeat("word ", 30) + "END"
 	cur := f.stored(t, "PROJ-1").Task
-	if _, err := f.svc.UpdateTask("PROJ-1", tracker.TaskUpdate{Summary: long, Status: cur.Status, BaseUpdatedAt: cur.UpdatedAt}); err != nil {
+	if _, err := f.svc.PatchTask("PROJ-1", tracker.TaskPatch{Summary: new(long), BaseUpdatedAt: cur.UpdatedAt}); err != nil {
 		t.Fatal(err)
 	}
 	f.openTask(t, "PROJ-1")

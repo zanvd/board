@@ -443,7 +443,7 @@ They follow on from M12 and use the same model guidance as section 5. Each ends 
 - **Tests:** the tracker and sqlitestore items of SPEC 13.13. Every existing `UpdateTask`, `AddLink`, TUI and load-error test passes unchanged.
 - **Done when:** the TUI behaves exactly as before, and the new methods are covered.
 
-#### M13.1 — One way to edit a task
+#### M13.1 — One way to edit a task (done)
 > **Status: approved 2026-12-08.** The SPEC edits below have been made. Nothing in it is built until you ask for this milestone.
 
 - **Model:** Sonnet 5.5, `medium`. Most of it is mechanical, and M13's `PatchTask` tests already cover the logic. The one behavior change, dropping the read after a save, is small and spelled out below.

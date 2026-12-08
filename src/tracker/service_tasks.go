@@ -53,13 +53,6 @@ type TaskPatch struct {
 	BaseUpdatedAt time.Time // the version edit started from; it detects edits made elsewhere
 }
 
-type TaskUpdate struct {
-	Summary       string
-	Description   string
-	Status        Status
-	BaseUpdatedAt time.Time // the version edit started from; it detects edits made elsewhere
-}
-
 func (s *Service) Board(key string) (Board, error) {
 	var b Board
 	err := s.store.View(func(tx Tx) error {
@@ -260,20 +253,6 @@ func linkNewTask(tasks []Task, i int, links []NewLink, changed *changeSet) error
 		}
 	}
 	return nil
-}
-
-// UpdateTask is PatchTask with all three fields set, so the two can't drift apart.
-func (s *Service) UpdateTask(id string, u TaskUpdate) (Task, error) {
-	d, err := s.PatchTask(id, TaskPatch{
-		Summary:       &u.Summary,
-		Description:   &u.Description,
-		Status:        &u.Status,
-		BaseUpdatedAt: u.BaseUpdatedAt,
-	})
-	if err != nil {
-		return Task{}, err
-	}
-	return d.Task, nil
 }
 
 // PatchTask applies the fields of p that aren't nil to the stored task. If nothing differs, nothing is written, even

@@ -234,7 +234,7 @@ func TestMoveTaskErrors(t *testing.T) {
 	equal(t, "store", e.snapshot(), before)
 }
 
-func TestUpdateTask(t *testing.T) {
+func TestPatchTaskWithAllFields(t *testing.T) {
 	e := newEnv(t)
 	e.project("PROJ")
 	e.tasks("PROJ", 3, todo)
@@ -242,8 +242,8 @@ func TestUpdateTask(t *testing.T) {
 	base := e.detail("PROJ-1").Task
 
 	e.clock.Advance(time.Hour)
-	got, err := e.svc.UpdateTask("PROJ-1", tracker.TaskUpdate{
-		Summary: " New summary ", Description: "new\n", Status: done, BaseUpdatedAt: base.UpdatedAt,
+	got, err := e.svc.PatchTask("PROJ-1", tracker.TaskPatch{
+		Summary: new(" New summary "), Description: new("new\n"), Status: new(done), BaseUpdatedAt: base.UpdatedAt,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -251,7 +251,7 @@ func TestUpdateTask(t *testing.T) {
 	want := base
 	want.Summary, want.Description, want.Status = "New summary", "new\n", done
 	want.Rank, want.UpdatedAt = 1, start.Add(time.Hour)
-	equal(t, "updated", got, want)
+	equal(t, "updated", got.Task, want)
 	equal(t, "stored", e.detail("PROJ-1").Task, want)
 	// The status change moved it to the end of Done and renumbered To Do.
 	equal(t, "columns", e.columns("PROJ"), map[tracker.Status][]string{
@@ -260,99 +260,18 @@ func TestUpdateTask(t *testing.T) {
 	})
 }
 
-func TestUpdateTaskWithoutStatusChangeSavesOnlyTheTask(t *testing.T) {
+func TestPatchTaskWithoutStatusChangeSavesOnlyTheTask(t *testing.T) {
 	e := newEnv(t)
 	e.project("PROJ")
 	e.tasks("PROJ", 2, todo)
 	base := e.detail("PROJ-1").Task
 	writes := e.recordWrites()
 
-	_, err := e.svc.UpdateTask("PROJ-1", tracker.TaskUpdate{Summary: "changed", Status: todo, BaseUpdatedAt: base.UpdatedAt})
+	_, err := e.svc.PatchTask("PROJ-1", tracker.TaskPatch{Summary: new("changed"), BaseUpdatedAt: base.UpdatedAt})
 	if err != nil {
 		t.Fatal(err)
 	}
 	equal(t, "writes", writes(), []string{"SaveTask PROJ-1"})
-}
-
-func TestUpdateTaskWithNoChangeWritesNothing(t *testing.T) {
-	e := newEnv(t)
-	e.project("PROJ")
-	base := e.task("PROJ", "same", todo)
-	writes := e.recordWrites()
-	e.clock.Advance(time.Hour)
-
-	got, err := e.svc.UpdateTask("PROJ-1", tracker.TaskUpdate{Summary: " same ", Status: todo, BaseUpdatedAt: base.UpdatedAt})
-	if err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "returned", got, base)
-	equal(t, "writes", len(writes()), 0)
-}
-
-func TestUpdateTaskWithAStaleBaseButNoChangeIsNoConflict(t *testing.T) {
-	e := newEnv(t)
-	e.project("PROJ")
-	base := e.task("PROJ", "original", todo)
-
-	// Another window makes the same edit first.
-	e.clock.Advance(time.Second)
-	edit := tracker.TaskUpdate{Summary: "same edit", Description: "d", Status: done, BaseUpdatedAt: base.UpdatedAt}
-	theirs, err := e.svc.UpdateTask("PROJ-1", edit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writes := e.recordWrites()
-
-	e.clock.Advance(time.Second)
-	got, err := e.svc.UpdateTask("PROJ-1", edit)
-	if err != nil {
-		t.Fatalf("identical edit on a stale base: %v", err)
-	}
-	// The caller gets the stored version, with its newer UpdatedAt as the next base.
-	equal(t, "returned", got, theirs)
-	equal(t, "writes", len(writes()), 0)
-}
-
-func TestUpdateTaskConflict(t *testing.T) {
-	e := newEnv(t)
-	e.project("PROJ")
-	e.task("PROJ", "original", todo)
-	mine := e.detail("PROJ-1").Task
-
-	// Another window saves first.
-	e.clock.Advance(time.Second)
-	theirs, err := e.svc.UpdateTask("PROJ-1", tracker.TaskUpdate{Summary: "theirs", Status: todo, BaseUpdatedAt: mine.UpdatedAt})
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := e.snapshot()
-
-	e.clock.Advance(time.Second)
-	_, err = e.svc.UpdateTask("PROJ-1", tracker.TaskUpdate{Summary: "mine", Status: done, BaseUpdatedAt: mine.UpdatedAt})
-	wantErr(t, err, tracker.ErrConflict)
-	equal(t, "store", e.snapshot(), before)
-
-	// Overwrite: save again on top of the newer version.
-	got, err := e.svc.UpdateTask("PROJ-1", tracker.TaskUpdate{Summary: "mine", Status: done, BaseUpdatedAt: theirs.UpdatedAt})
-	if err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "summary", got.Summary, "mine")
-}
-
-func TestUpdateTaskErrors(t *testing.T) {
-	e := newEnv(t)
-	e.project("PROJ")
-	base := e.task("PROJ", "task", todo)
-	before := e.snapshot()
-
-	_, err := e.svc.UpdateTask("PROJ-1", tracker.TaskUpdate{Summary: "  ", Status: todo, BaseUpdatedAt: base.UpdatedAt})
-	wantErr(t, err, tracker.ErrInvalid)
-	_, err = e.svc.UpdateTask("PROJ-1", tracker.TaskUpdate{Summary: "ok", Status: "", BaseUpdatedAt: base.UpdatedAt})
-	wantErr(t, err, tracker.ErrInvalid)
-	_, err = e.svc.UpdateTask("PROJ-2", tracker.TaskUpdate{Summary: "ok", Status: todo, BaseUpdatedAt: base.UpdatedAt})
-	wantErr(t, err, tracker.ErrNotFound)
-	equal(t, "store", e.snapshot(), before)
 }
 
 func TestDeleteTaskRenumbersItsColumn(t *testing.T) {

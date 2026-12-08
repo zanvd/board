@@ -489,34 +489,31 @@ func (t *taskScreen) saveThen(next func() tea.Cmd) tea.Cmd {
 	case err != nil:
 		return t.failed(err, "task "+t.id)
 	}
-	cmd, ok := t.saved(saved)
-	// If the task couldn't be read back, the root has already handled it (for a task deleted elsewhere, by closing
-	// this view), so whatever next would replace is no longer this screen.
-	if ok && next != nil {
+	cmd := t.saved(saved)
+	if next != nil {
 		cmd = tea.Batch(cmd, next())
 	}
 	return cmd
 }
 
 // update saves the draft over the stored version whose UpdatedAt is base.
-func (t *taskScreen) update(base time.Time) (tracker.Task, error) {
+func (t *taskScreen) update(base time.Time) (tracker.TaskDetail, error) {
 	summary, desc := t.draft()
-	return t.env.deps.Service.UpdateTask(t.id, tracker.TaskUpdate{
-		Summary:       summary,
-		Description:   desc,
-		Status:        t.status,
+	return t.env.deps.Service.PatchTask(t.id, tracker.TaskPatch{
+		Summary:       new(summary),
+		Description:   new(desc),
+		Status:        new(t.status),
 		BaseUpdatedAt: base,
 	})
 }
 
-// saved makes the saved task the draft's new base, and refreshes the links and comments too. ok is false if the task
-// couldn't be read back; the root then shows why, and goes back if the task is gone.
-func (t *taskScreen) saved(task tracker.Task) (cmd tea.Cmd, ok bool) {
-	t.resetDraft(task)
-	if err := t.Reload(); err != nil {
-		return t.env.host.reload(), false
-	}
-	return t.env.host.setStatus("Saved "+t.id, false), true
+// saved makes the saved task the draft's new base. Its links and comments come from the same transaction as the save,
+// so nothing is read back: a read-back could fail, or see a change made after the save. A task deleted elsewhere in
+// the meantime is handled by the next dataChangedMsg, like any other change made elsewhere.
+func (t *taskScreen) saved(d tracker.TaskDetail) tea.Cmd {
+	t.resetDraft(d.Task)
+	t.apply(d)
+	return t.env.host.setStatus("Saved "+t.id, false)
 }
 
 // askConflict offers [Overwrite] [Reload] [Cancel] for a draft whose task changed elsewhere. Cancel keeps the draft
@@ -550,8 +547,7 @@ func (t *taskScreen) overwrite() (tea.Cmd, error) {
 	if err != nil {
 		return t.dialogFailed(err)
 	}
-	cmd, _ := t.saved(saved)
-	return cmd, nil
+	return t.saved(saved), nil
 }
 
 // discard drops the draft and shows the stored task.

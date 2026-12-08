@@ -20,12 +20,12 @@ func TestFailedOperationLeavesNoPartialChange(t *testing.T) {
 		{"MoveTask on its second save", "SaveTask", 2, func(s *tracker.Service) error {
 			return s.MoveTask("PROJ-1", done, 0)
 		}},
-		{"UpdateTask with a status change on its second save", "SaveTask", 2, func(s *tracker.Service) error {
+		{"PatchTask with a status change on its second save", "SaveTask", 2, func(s *tracker.Service) error {
 			d, err := s.Task("PROJ-1")
 			if err != nil {
 				return err
 			}
-			_, err = s.UpdateTask("PROJ-1", tracker.TaskUpdate{Summary: "x", Status: done, BaseUpdatedAt: d.Task.UpdatedAt})
+			_, err = s.PatchTask("PROJ-1", tracker.TaskPatch{Summary: new("x"), Status: new(done), BaseUpdatedAt: d.Task.UpdatedAt})
 			return err
 		}},
 		{"DeleteTask after cleaning up the others", "DeleteTask", 1, func(s *tracker.Service) error {
