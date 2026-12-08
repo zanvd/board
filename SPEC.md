@@ -286,7 +286,6 @@ type Tx interface {
 | | `Task(id)` | The task plus resolved links (kind, ID, summary and status of the other task), grouped as Parent, Children, Blocks, Blocked by, Related, each sorted by task number. Comments are sorted by ID. A stored link to a task that isn't there wraps `ErrCorrupt`. |
 | | `CreateTask(key, NewTask)` | Gets the next ID and is appended to the end of its column. Creates `NewTask.Links` in the same transaction, in order, each with the rules of `AddLink` (13.8). If any link fails, nothing is created and the task number isn't used up. A link to an unknown task wraps `ErrInvalid` here, not `ErrNotFound`, so that `ErrNotFound` always means the project. Returns the `TaskDetail`. |
 | | `PatchTask(id, TaskPatch)` | Applies the non-`nil` fields onto the stored copy. If nothing differs, nothing is written and the stored task is returned, even when `BaseUpdatedAt` is out of date, since there is nothing to overwrite. Otherwise a `*ConflictError` if the stored `updated_at` differs from `BaseUpdatedAt`. A status change moves the task to the end of its new column and renumbers the old one. Returns the `TaskDetail`, built in the same transaction. |
-| | `UpdateTask(id, TaskUpdate)` | `PatchTask` with summary, description and status all set, so the two can't drift apart. Returns the `Task`, and an error that matches `ErrConflict` on a conflict. |
 | | `MoveTask(id, status, position)` | `position` is the task's final index in the target column, counted without the task and clamped to `[0, n]`. Renumbers the ranks of the affected columns. Only tasks whose rank changed are saved. A move to another column changes the status, so it sets `updated_at`; a reorder within the column doesn't. |
 | | `DeleteTask(id)` | Also removes references to the task from the project's other tasks. Children of a deleted task lose their parent. Renumbers the task's column. |
 | Comments | `AddComment(id, author, body)` | The store assigns the comment's ID. The author is trimmed and checked with the exported `ValidateAuthor`: it must not be empty or contain a line break (`ErrInvalid`). Loading doesn't check authors. |
@@ -326,7 +325,7 @@ What happens when several copies of the app (or other processes using `tracker`)
 - **No lost updates:** every change is one short SQLite write transaction.
   - Writers queue for the write lock (`busy_timeout`). The lock is held only for that operation, never while the user types.
   - Concurrent task creation yields distinct IDs. Comments, links and moves merge with whatever another process just wrote.
-- **Edits to the same task:** the task view keeps the user's draft in memory. On save, `UpdateTask` detects that the summary, description or status changed elsewhere (the stored `updated_at` differs from the draft's base), and the UI offers [Overwrite] [Reload] [Cancel]:
+- **Edits to the same task:** the task view keeps the user's draft in memory. On save, `PatchTask` detects that the summary, description or status changed elsewhere (the stored `updated_at` differs from the draft's base), and the UI offers [Overwrite] [Reload] [Cancel]:
   - **Overwrite** saves the draft over the newer version.
   - **Reload** drops the draft and loads the stored task.
   - **Cancel** keeps the unsaved draft, so the next save asks again.
@@ -763,7 +762,7 @@ Details:
   - **Unknown task:** a `task_id` that names no task is 422 `invalid`, not 404. A 404 from this path would read as "the project doesn't exist".
   - Every link error names its entry, for example `links[2]: …`.
   - **Response:** the new Task, with its resolved `links` in the order of 13.7 and empty `comments`. It is built from what `CreateTask` returned, so there is no read-back (13.5).
-- **Patch task:** an omitted field keeps its stored value. `base_updated_at` is required, so a client always works from a task it has read, and can't overwrite an edit it hasn't seen. The rules are those of `UpdateTask` (4.3): if nothing differs, nothing is written and the stored task is returned, even with an out-of-date base. A status change moves the task to the end of its new column.
+- **Patch task:** an omitted field keeps its stored value. `base_updated_at` is required, so a client always works from a task it has read, and can't overwrite an edit it hasn't seen. The rules are those of `PatchTask` (4.3): if nothing differs, nothing is written and the stored task is returned, even with an out-of-date base. A status change moves the task to the end of its new column.
 - **Move:** `status` is required, and the same status as now means a reorder. `position` is the final index in the target column, counted without the task and clamped (4.3). When it's omitted, the task goes to the end of the column. A move needs no `base_updated_at`, as in the TUI (5).
 - **Comments:** `author` defaults to the server's author (8.5, the OS username). A client can name another author, for example the MCP server writing as an agent. The author is trimmed, and must not be empty or contain a line break (`ErrInvalid`). The response is the new Comment, with the ID the store assigned. A comment has no URL of its own, so there is no `Location`.
 - **Links:** `kind` is any of the five kinds in 13.7, and `task_id` is the other task. Adding a link that already exists is not an error (section 2). Removing a link that doesn't exist is 404.
@@ -774,10 +773,10 @@ Details:
 The API needs a few small additions to `tracker` and `sqlitestore`. The TUI keeps working as it does now.
 - **`Project(key) (ProjectSummary, error)`:** one project with its task counts. `ErrNotFound` if it doesn't exist.
 - **`PatchTask(id, TaskPatch) (TaskDetail, error)`**, with `TaskPatch{Summary, Description *string; Status *Status; BaseUpdatedAt time.Time}`:
-  - A `nil` field keeps the stored value, and the rest follows the `UpdateTask` rules.
+  - A `nil` field keeps the stored value, and the rest follows the `PatchTask` rules in 4.3.
   - It returns the task with resolved links, built in the same transaction from the project's tasks, which it has already loaded.
   - On a conflict, it returns a `*ConflictError{Current TaskDetail}` that wraps `ErrConflict`. `Current` is built in the same transaction.
-  - `UpdateTask` becomes `PatchTask` with all three fields set, so the two can't drift apart. It keeps returning `Task` and `ErrConflict`, so the TUI doesn't change.
+  - M13 kept `UpdateTask` as `PatchTask` with all three fields set, returning `Task` and `ErrConflict`, so the TUI didn't change. M13.1 removed `UpdateTask` and `TaskUpdate`: the TUI calls `PatchTask` with all three fields set.
 - **`CreateTask(key, NewTask) (TaskDetail, error)`**, with `NewTask` gaining `Links []NewLink` and `NewLink{Kind LinkKind; TaskID string}`:
   - It creates the task and its links in one transaction, with the rules of 13.8.
   - A link to a task that doesn't exist wraps `ErrInvalid` here, not `ErrNotFound` as in `AddLink`, so that `ErrNotFound` from `CreateTask` always means the project.
@@ -839,7 +838,7 @@ The API needs a few small additions to `tracker` and `sqlitestore`. The TUI keep
     - two different parents, a cycle, a self link, another project's task and an unknown task, each leaving nothing created and the next task number unchanged
   - The existing `AddLink` tests pass unchanged after the rules move into the helper.
   - Author validation.
-  - The existing `UpdateTask` tests pass unchanged.
+  - The existing `UpdateTask` tests pass unchanged (M13; in M13.1 they become `PatchTask` tests).
 - **sqlitestore:** an invalid row's error matches both `ErrCorrupt` and `ErrInvalid`.
 - **Safety:**
   - **Host:** a foreign `Host` gets 403.

@@ -443,6 +443,41 @@ They follow on from M12 and use the same model guidance as section 5. Each ends 
 - **Tests:** the tracker and sqlitestore items of SPEC 13.13. Every existing `UpdateTask`, `AddLink`, TUI and load-error test passes unchanged.
 - **Done when:** the TUI behaves exactly as before, and the new methods are covered.
 
+#### M13.1 — One way to edit a task
+> **Status: approved 2026-12-08.** The SPEC edits below have been made. Nothing in it is built until you ask for this milestone.
+
+- **Model:** Sonnet 5.5, `medium`. Most of it is mechanical, and M13's `PatchTask` tests already cover the logic. The one behavior change, dropping the read after a save, is small and spelled out below.
+- **Why:** since M13, `UpdateTask` only calls `PatchTask` with all three fields set, taking the addresses of its `TaskUpdate` fields. That makes two exported types and two methods for one job, so a future UI has to pick between them, and four of the six `UpdateTask` tests repeat M13's `PatchTask` tests. M13 kept `UpdateTask` so its unchanged tests could show that moving the conflict logic into `PatchTask` changed nothing. They passed, so that job is done.
+- **tracker:** remove `TaskUpdate` and `UpdateTask`.
+- **tui:**
+  - `taskScreen.update` calls `PatchTask` with summary, description and status all set, and returns the whole `TaskDetail`. The conflict check stays `errors.Is(err, tracker.ErrConflict)`.
+  - **No read after a save:** `saved` takes that `TaskDetail`. It resets the draft from it and calls `apply`, which keeps the selection as `Reload` does, so the links and comments come from the transaction that saved. It no longer calls `Reload`, so it can't fail: its `ok` result goes away, and so does the check in `saveThen` and the comment that explains it. Both `saveThen` and `overwrite` use it.
+  - **What changes for the user:** before, a task deleted by another window between the save and the read-back sent the user to the board at once, and the next step, such as opening a linked task, was skipped. Now the save shows "Saved" and the next step runs. The deletion arrives with the next `dataChangedMsg`, like any other change made elsewhere, and the root already handles that. If PROJ-1's view is still on top, `reload` closes it with "was deleted in another window". If PROJ-2 has replaced it, PROJ-2's link to PROJ-1 disappears. Nothing else the user sees changes.
+- **Pointers:** set `TaskPatch` fields with `new(expr)` (Go 1.26+), for example `Summary: new(summary)` or `Status: new(t.status)`, the way M13's `PatchTask` tests already do. Don't add a `ptr[T]` helper or temporary variables. This is what the `modernize` analyzer's `newexpr` check asks for.
+- **Not in this milestone:**
+  - **Using `ConflictError.Current`:** Overwrite keeps reading the task when it's clicked. `Current` is the version from when the save failed, and the dialog can stay open long enough for that to be out of date. Overwriting from it would just hit another conflict.
+- **Tests:**
+  - These two tests become `PatchTask` tests and keep their assertions:
+    - `TestUpdateTask`, with all three fields set. It's the only test that sets all three fields at once, which is how the TUI calls it.
+    - `TestUpdateTaskWithoutStatusChangeSavesOnlyTheTask`, with only the summary set. It's the only test that checks a save without a status change writes just that task.
+  - These four tests are removed, because M13's `PatchTask` tests already cover them:
+    - `…WithNoChangeWritesNothing` and `…WithAStaleBaseButNoChangeIsNoConflict`, by `TestPatchTaskWithNoDifferenceWritesNothing`
+    - `…Conflict`, by `TestPatchTaskConflictCarriesTheCurrentTask`
+    - `…Errors`, by `TestPatchTaskErrors`
+  - The atomic test's `UpdateTask` case becomes "`PatchTask` with a status change on its second save".
+  - The TUI helper `updateElsewhere` takes a `func(*tracker.TaskPatch)`, starts from an empty patch on the stored `UpdatedAt`, and sets only the field it changes. Its five callers change to match. The direct `UpdateTask` call in `TestTaskLongSummaryStaysOnOneLine` calls `PatchTask` with only the summary set.
+  - "this task is gone right after saving" in `TestTaskSaveQuestionWhenATaskIsDeletedElsewhere` tested the read-back, which is gone. It's replaced by "this task is deleted right after saving": Save in the question saves PROJ-1 and opens PROJ-2 in its place. Then PROJ-1 is deleted and `dataChangedMsg` is sent. PROJ-2 stays open, and its pane no longer lists PROJ-1.
+  - A new test: after a save, the pane shows the links and comments from the saved `TaskDetail` without another `LoadTasks`. It counts store reads with `FailOn`.
+  - Every other TUI test passes unchanged.
+- **SPEC edits:**
+  - **4.3:** remove the `UpdateTask` row. The `PatchTask` row already states the rules in full.
+  - **5:** "On save, `UpdateTask` detects …" becomes `PatchTask`.
+  - **13.8 (Patch task):** "The rules are those of `UpdateTask` (4.3)" becomes `PatchTask`.
+  - **13.9:** the `UpdateTask` bullets say that M13 kept `UpdateTask` on top of `PatchTask`, and M13.1 removed it. "The rest follows the `UpdateTask` rules" points at the 4.3 `PatchTask` row instead.
+  - **13.13:** "The existing `UpdateTask` tests pass unchanged" gets "(M13; in M13.1 they become `PatchTask` tests)".
+- **Supersedes** (those entries are left as written): D1, A1, the `tracker` sketch in section 4, and the M3 and M13 test notes all name `UpdateTask`. From here on, read it as `PatchTask`.
+- **Done when:** `TaskUpdate` and `UpdateTask` exist nowhere in `src/`, and `SPEC.md` names them only as history in 13.9 and 13.13, a save reads nothing back, and the TUI behaves as before apart from the deleted-right-after-save case above.
+
 #### M14 — `httpapi` foundation, projects and board
 - **Model:** Opus 5.5, `high`. It sets the patterns every later endpoint copies, and the safety middleware has to be right.
 - **Files:**
