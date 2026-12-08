@@ -1,5 +1,5 @@
 VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-REPO     ?=
+REPO     ?= zanvd/board
 DATA_DIR ?= $(CURDIR)/data
 
 LDFLAGS = -X 'board/version.Version=$(VERSION)' -X 'board/version.Repo=$(REPO)' -X 'main.dataDir=$(DATA_DIR)'

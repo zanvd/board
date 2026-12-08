@@ -384,7 +384,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
 | 3 | create, edit, move (keys and drag), reorder and delete; inspect the rows with `sqlite3` on the scratch database | M9, M10 |
 | 4 | add a link and check its inverse; try a link to another project | M10 |
 | 5 | two terminals on one scratch database: live refresh, unique IDs, conflict dialog | M11 |
-| 6 | a build with `REPO=charmbracelet/bubbletea VERSION=v0.0.1` shows the banner at startup and from "Check now"; a build without `REPO` stays silent | needs network access |
+| 6 | ~~a build with `REPO=charmbracelet/bubbletea VERSION=v0.0.1` shows the banner at startup and from "Check now"; a build without `REPO` stays silent~~ | ~~needs network access~~ see 8 |
 | 7 | the database path appears in Settings; turning the startup check off survives a restart | M8 |
 | 8 | a plain `go build` binary exits with the "build with make" message | M0 |
 
@@ -484,3 +484,13 @@ They follow on from M12 and use the same model guidance as section 5. Each ends 
 - **README:** an "API" section with how to start `board serve`, a short `curl` walkthrough, and a clear note that the API has no authentication. It listens only on loopback, is unsafe on a machine shared with other users, and must not be exposed through port forwarding, a proxy or a tunnel.
 - **Acceptance:** SPEC 13.13 checks 1–5 by hand, against a scratch `DATA_DIR`.
 - **Done when:** the acceptance checks pass, and `SPEC.md` and `README.md` match the code.
+
+## 8. Addendum B: default update repository
+
+The Makefile now builds with `REPO=zanvd/board`, so the update check works without passing anything to `make`. It is a small change with no milestone.
+
+| # | Decision | Why | SPEC |
+|---|---|---|---|
+| D25 | `REPO` defaults to `zanvd/board` in the Makefile. `REPO=` builds without a repository. `version.Repo` stays empty in the code, so a plain `go build` has none. | Releases are published there, so a normal build should report newer ones. | 10, 12 |
+
+- **Changes:** the `REPO` default in `Makefile`, and the update check note in `README.md`.

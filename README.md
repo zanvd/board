@@ -19,7 +19,7 @@ make run DATA_DIR=/tmp/board-scratch
 ```
 
 `bin/board -version` prints the version. `VERSION` and `REPO` can be overridden on the make command line.
-Set `REPO=owner/name` to turn on the update check, which reports a newer GitHub release. To update, pull and rebuild.
+The update check reports a newer GitHub release of `REPO` (default `zanvd/board`). To update, pull and rebuild.
 
 ## Using it
 

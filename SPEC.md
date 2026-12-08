@@ -483,7 +483,7 @@ A root `Makefile`. All targets run inside `src/`.
 
 Variables:
 - `VERSION`: defaults to `git describe --tags --always --dirty`, or `dev`.
-- `REPO`: GitHub `owner/name`, empty by default.
+- `REPO`: GitHub `owner/name`, `zanvd/board` by default.
 - `DATA_DIR`: the data folder, `$(CURDIR)/data` by default, so the database stays in the checkout. Override it to run against scratch data, for example `make run DATA_DIR=/tmp/board-scratch`. It must be absolute.
 - `ADDR`: the address `make serve` passes to `-addr`, `127.0.0.1:7878` by default. It must be a loopback IP and port (13.2).
 
@@ -531,7 +531,7 @@ Variables:
    - Changes in one appear in the other without a manual reload.
    - Creating tasks at the same moment gives unique IDs.
    - Saving a stale edit shows the conflict dialog.
-6. A build with `REPO=charmbracelet/bubbletea VERSION=v0.0.1` reports a newer version at startup and from "Check now". With `REPO` unset, the startup check is silent.
+6. A build without `REPO` reports a newer version at startup if it exists and from "Check now". With `REPO=`, the startup check is silent and "Check now" fails.
 7. Settings shows the database's absolute path, and turning the startup check off survives a restart.
 8. A binary built without `DATA_DIR` (a plain `go build`) exits with a message saying to build with `make`.
 9. The API acceptance checks in 13.13 pass.
