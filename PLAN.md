@@ -493,7 +493,7 @@ They follow on from M12 and use the same model guidance as section 5. Each ends 
 - **Tests:** safety, errors, `/info`, the project endpoints and the board (SPEC 13.13), using `httptest` on `trackertest`.
 - **Done when:** these endpoints work through `httptest`. Nothing is wired into `main` yet.
 
-#### M15 — Tasks, comments, links, settings, update check
+#### M15 — Tasks, comments, links, settings, update check (done)
 - **Model:** Sonnet 5.5, `high`. Endpoints that follow the M14 pattern. The conflict response needs care.
 - **Files:** `tasks.go`, `comments.go`, `links.go`, `settings.go`, `update.go` (`POST /update-check`) in `httpapi`.
 - **Body error messages:** `jsonErrorMessage` in `jsonio.go` passes on v2's reason when a value has the right JSON type but doesn't fit the field. For the first time and integer fields that reason isn't fit for a client, so add a case for each:

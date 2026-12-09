@@ -71,6 +71,19 @@ func (s *Server) routes() []route {
 		{"PATCH " + basePath + "/projects/{key}", s.renameProject},
 		{"DELETE " + basePath + "/projects/{key}", s.deleteProject},
 		{"GET " + basePath + "/projects/{key}/board", s.board},
+		{"POST " + basePath + "/projects/{key}/tasks", s.createTask},
+		{"GET " + basePath + "/tasks/{id}", s.getTask},
+		{"PATCH " + basePath + "/tasks/{id}", s.patchTask},
+		{"POST " + basePath + "/tasks/{id}/move", s.moveTask},
+		{"DELETE " + basePath + "/tasks/{id}", s.deleteTask},
+		{"POST " + basePath + "/tasks/{id}/comments", s.addComment},
+		{"PATCH " + basePath + "/tasks/{id}/comments/{comment_id}", s.editComment},
+		{"DELETE " + basePath + "/tasks/{id}/comments/{comment_id}", s.deleteComment},
+		{"POST " + basePath + "/tasks/{id}/links", s.addLink},
+		{"DELETE " + basePath + "/tasks/{id}/links/{kind}/{task_id}", s.removeLink},
+		{"GET " + basePath + "/settings", s.getSettings},
+		{"PATCH " + basePath + "/settings", s.patchSettings},
+		{"POST " + basePath + "/update-check", s.updateCheck},
 	}
 }
 

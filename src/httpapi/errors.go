@@ -59,10 +59,16 @@ type errorBody struct {
 type errorDetail struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Current is the stored task a PATCH /tasks/{id} collided with, only on its 409 conflict.
+	Current *taskJSON `json:"current,omitempty"`
 }
 
 // writeError answers with err. Nothing may have been written to w yet.
 func writeError(w http.ResponseWriter, err error) {
 	status, code := classify(err)
-	writeJSON(w, status, errorBody{Error: errorDetail{Code: code, Message: err.Error()}})
+	detail := errorDetail{Code: code, Message: err.Error()}
+	if conflict, ok := errors.AsType[*tracker.ConflictError](err); ok {
+		detail.Current = new(toTask(conflict.Current))
+	}
+	writeJSON(w, status, errorBody{Error: detail})
 }

@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
+	"strconv"
+	"time"
 )
 
 // JSON goes through encoding/json/v2 rather than v1, because v1 matches field names case-insensitively, keeps
@@ -64,6 +67,12 @@ func jsonErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, json.ErrUnknownName) && errors.As(err, &semantic):
 		return fmt.Sprintf("unknown field %q", semantic.JSONPointer)
+	case errors.As(err, &semantic) && semantic.GoType == reflect.TypeFor[time.Time]() && semantic.Err != nil:
+		// v2's reason is Go's layout, such as `parsing time "x" as "2006-01-02T15:04:05Z07:00"`.
+		return fmt.Sprintf("field %q must be an RFC 3339 timestamp", semantic.JSONPointer)
+	case errors.As(err, &semantic) && isInt(semantic.GoType) && errors.Is(semantic.Err, strconv.ErrSyntax):
+		// A number such as 1.5 or 1e3 for an integer. v2's "invalid syntax" would read as broken JSON.
+		return fmt.Sprintf("field %q must be an integer", semantic.JSONPointer)
 	case errors.As(err, &semantic) && semantic.Err != nil:
 		// The value has the right JSON type but doesn't fit, such as a number out of range or a malformed time.
 		return fmt.Sprintf("field %q is invalid: %v", semantic.JSONPointer, semantic.Err)
@@ -79,6 +88,18 @@ func jsonErrorMessage(err error) string {
 	default:
 		return "invalid JSON"
 	}
+}
+
+func isInt(t reflect.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return true
+	}
+	return false
 }
 
 // kindName is k with an article, such as "a number". jsontext.Kind's own String gives "{" and "[" for objects

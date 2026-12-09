@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,16 +12,51 @@ import (
 
 	"board/tracker"
 	"board/tracker/trackertest"
+	"board/update"
 )
 
 var t0 = time.Date(2026, 12, 3, 9, 0, 0, 123456789, time.UTC)
 
 // fixture is a Server on a real tracker.Service, over the in-memory store and a settable clock.
 type fixture struct {
-	srv   *Server
-	svc   *tracker.Service
-	store *trackertest.Store
-	clock *trackertest.Clock
+	srv      *Server
+	svc      *tracker.Service
+	store    *trackertest.Store
+	clock    *trackertest.Clock
+	settings *fakeSettings
+	checker  *fakeChecker
+}
+
+type fakeSettings struct {
+	values map[string]string
+	err    error // returned by every call when set
+}
+
+func (s *fakeSettings) GetSetting(key string) (string, bool, error) {
+	if s.err != nil {
+		return "", false, s.err
+	}
+	v, ok := s.values[key]
+	return v, ok, nil
+}
+
+func (s *fakeSettings) SetSetting(key, value string) error {
+	if s.err != nil {
+		return s.err
+	}
+	s.values[key] = value
+	return nil
+}
+
+type fakeChecker struct {
+	res   update.Result
+	err   error
+	calls int
+}
+
+func (c *fakeChecker) Check(context.Context) (update.Result, error) {
+	c.calls++
+	return c.res, c.err
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -28,8 +64,13 @@ func newFixture(t *testing.T) *fixture {
 	store := trackertest.NewStore()
 	clock := trackertest.NewClock(t0)
 	svc := tracker.NewService(store, clock)
-	srv := New(Deps{Service: svc, Author: "ann", DBPath: "/data/board.db", Version: "v0.1.0"})
-	return &fixture{srv: srv, svc: svc, store: store, clock: clock}
+	settings := &fakeSettings{values: map[string]string{}}
+	checker := &fakeChecker{}
+	srv := New(Deps{
+		Service: svc, Settings: settings, Checker: checker,
+		Author: "ann", DBPath: "/data/board.db", Version: "v0.1.0",
+	})
+	return &fixture{srv: srv, svc: svc, store: store, clock: clock, settings: settings, checker: checker}
 }
 
 // newRequest builds a request as a local client sends it: Host is 127.0.0.1:7878, there is no Origin, and a

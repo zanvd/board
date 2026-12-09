@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"time"
 
 	"board/tracker"
@@ -138,4 +139,160 @@ func (r renameProjectRequest) missing() string {
 		return "name"
 	}
 	return ""
+}
+
+type linkedTaskJSON struct {
+	Kind    string `json:"kind"`
+	ID      string `json:"id"`
+	Summary string `json:"summary"`
+	Status  string `json:"status"`
+}
+
+type commentJSON struct {
+	ID        int64     `json:"id"`
+	Author    string    `json:"author"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Edited    bool      `json:"edited"`
+}
+
+func toComment(c tracker.Comment) commentJSON {
+	return commentJSON{
+		ID: c.ID, Author: c.Author, Body: c.Body,
+		CreatedAt: timestamp(c.CreatedAt), UpdatedAt: timestamp(c.UpdatedAt), Edited: c.Edited(),
+	}
+}
+
+type taskJSON struct {
+	ID          string           `json:"id"`
+	ProjectKey  string           `json:"project_key"`
+	Number      int              `json:"number"`
+	Summary     string           `json:"summary"`
+	Description string           `json:"description"`
+	Status      string           `json:"status"`
+	Rank        int              `json:"rank"`
+	CreatedAt   time.Time        `json:"created_at"`
+	UpdatedAt   time.Time        `json:"updated_at"`
+	Links       []linkedTaskJSON `json:"links"`
+	Comments    []commentJSON    `json:"comments"`
+}
+
+func toTask(d tracker.TaskDetail) taskJSON {
+	t := d.Task
+	out := taskJSON{
+		ID: t.ID, ProjectKey: t.ProjectKey, Number: t.Number, Summary: t.Summary, Description: t.Description,
+		Status: string(t.Status), Rank: t.Rank, CreatedAt: timestamp(t.CreatedAt), UpdatedAt: timestamp(t.UpdatedAt),
+		Links:    make([]linkedTaskJSON, 0, len(d.Links)),
+		Comments: make([]commentJSON, 0, len(t.Comments)),
+	}
+	for _, l := range d.Links {
+		out.Links = append(
+			out.Links,
+			linkedTaskJSON{Kind: string(l.Kind), ID: l.ID, Summary: l.Summary, Status: string(l.Status)},
+		)
+	}
+	for _, c := range t.Comments {
+		out.Comments = append(out.Comments, toComment(c))
+	}
+	return out
+}
+
+type settingsJSON struct {
+	CheckUpdatesOnStartup bool `json:"check_updates_on_startup"`
+}
+
+type updateResultJSON struct {
+	Current    string `json:"current"`
+	Configured bool   `json:"configured"`
+	Latest     string `json:"latest"`
+	URL        string `json:"url"`
+	Newer      bool   `json:"newer"`
+}
+
+type linkRequest struct {
+	Kind   *string `json:"kind"`
+	TaskID *string `json:"task_id"`
+}
+
+func (r linkRequest) missing() string {
+	switch {
+	case r.Kind == nil:
+		return "kind"
+	case r.TaskID == nil:
+		return "task_id"
+	}
+	return ""
+}
+
+type createTaskRequest struct {
+	Summary     *string       `json:"summary"`
+	Description *string       `json:"description"`
+	Status      *string       `json:"status"`
+	Links       []linkRequest `json:"links"`
+}
+
+func (r createTaskRequest) missing() string {
+	if r.Summary == nil {
+		return "summary"
+	}
+	for i, l := range r.Links {
+		if name := l.missing(); name != "" {
+			return fmt.Sprintf("links/%d/%s", i, name)
+		}
+	}
+	return ""
+}
+
+type patchTaskRequest struct {
+	Summary       *string    `json:"summary"`
+	Description   *string    `json:"description"`
+	Status        *string    `json:"status"`
+	BaseUpdatedAt *time.Time `json:"base_updated_at"`
+}
+
+func (r patchTaskRequest) missing() string {
+	if r.BaseUpdatedAt == nil {
+		return "base_updated_at"
+	}
+	return ""
+}
+
+type moveTaskRequest struct {
+	Status   *string `json:"status"`
+	Position *int    `json:"position"`
+}
+
+func (r moveTaskRequest) missing() string {
+	if r.Status == nil {
+		return "status"
+	}
+	return ""
+}
+
+type addCommentRequest struct {
+	Body   *string `json:"body"`
+	Author *string `json:"author"`
+}
+
+func (r addCommentRequest) missing() string {
+	if r.Body == nil {
+		return "body"
+	}
+	return ""
+}
+
+type editCommentRequest struct {
+	Body *string `json:"body"`
+}
+
+func (r editCommentRequest) missing() string {
+	if r.Body == nil {
+		return "body"
+	}
+	return ""
+}
+
+type patchSettingsRequest struct {
+	CheckUpdatesOnStartup *bool `json:"check_updates_on_startup"`
 }
