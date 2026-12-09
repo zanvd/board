@@ -410,7 +410,7 @@ The API is a second client of `tracker.Service`, next to the TUI. It is designed
 | D19 | `GET /tasks/{id}` returns everything about a task, including resolved links and comments. A listed link's `kind` and `id` are exactly what removing it takes, and the spec says what each kind means in words. | One call gives an agent the whole picture, and links round-trip without translation. A `parent` link added the wrong way round silently replaces a parent. | 13.7 |
 | D20 | Live updates are a Server-Sent Events stream with only `ready` and `changed`, fed by one `Watch`. The web UI keeps one stream per browser and shares it between tabs. | It matches how the TUI refreshes. `EventSource` reconnects by itself and needs no library on either side. Browsers allow only 6 HTTP/1.1 connections to the API, so a stream per tab would block every other request. | 13.10 |
 | D21 | `GET /projects/{key}`, `/settings`, `POST /update-check` and `GET /info` exist so the web UI can do everything the TUI does without hard-coding labels. | Parity with the TUI screens. | 13.7, 13.8 |
-| D22 | Only the standard library: `ServeMux` patterns, `encoding/json`, `log/slog`. | Go 1.22+ routing covers all of this. AGENTS.md asks for no new dependencies. | 13.11 |
+| D22 | Only the standard library: `ServeMux` patterns, `encoding/json/v2`, `log/slog`. | Go 1.22+ routing covers all of this. AGENTS.md asks for no new dependencies. JSON uses v2 because v1 ignores letter case in field names, keeps the last of two duplicate fields and replaces invalid UTF-8, so it would accept bodies that 13.5 rejects. | 13.11 |
 | D23 | When `Watch` stops, `board serve` shuts down and exits with 1. On a signal, it closes a gate that answers new requests with 503 and closes event streams, then shuts down the server, then waits up to 5 s more for every handler to return, then stops `Watch`, then closes the store. It exits with 1 if that wait runs out. | A server that silently stops sending updates is worse than one that stops. Streams never end on their own, so `Shutdown` would otherwise wait out its limit on every exit. When `Shutdown`'s limit runs out, `Close` drops connections but not their handlers, so without the wait a write could still be running when the store closes. The wait gets its own limit, not `Shutdown`'s context, because it only has work once that context has expired. A limit keeps a stuck handler from blocking exit forever, and SQLite rolls back a write cut short. | 13.2, 13.6 |
 | D24 | `POST /projects/{key}/tasks` takes optional `links`, created with the task in one transaction by `CreateTask`, which returns the task with resolved links. The link rules move into one helper shared with `AddLink`. A link to an unknown task is 422 there, not 404. | An agent can create a subtask or a blocked task in one call, and a bad link leaves no half-made task behind. One helper keeps the two ways of adding links from drifting apart. A 404 on this path would read as a missing project. | 13.8, 13.9 |
 
@@ -478,7 +478,7 @@ They follow on from M12 and use the same model guidance as section 5. Each ends 
 - **Supersedes** (those entries are left as written): D1, A1, the `tracker` sketch in section 4, and the M3 and M13 test notes all name `UpdateTask`. From here on, read it as `PatchTask`.
 - **Done when:** `TaskUpdate` and `UpdateTask` exist nowhere in `src/`, and `SPEC.md` names them only as history in 13.9 and 13.13, a save reads nothing back, and the TUI behaves as before apart from the deleted-right-after-save case above.
 
-#### M14 — `httpapi` foundation, projects and board
+#### M14 — `httpapi` foundation, projects and board (done)
 - **Model:** Opus 5.5, `high`. It sets the patterns every later endpoint copies, and the safety middleware has to be right.
 - **Files:**
   - `httpapi/server.go`: `Deps`, `New`, the route table
@@ -496,6 +496,10 @@ They follow on from M12 and use the same model guidance as section 5. Each ends 
 #### M15 — Tasks, comments, links, settings, update check
 - **Model:** Sonnet 5.5, `high`. Endpoints that follow the M14 pattern. The conflict response needs care.
 - **Files:** `tasks.go`, `comments.go`, `links.go`, `settings.go`, `update.go` (`POST /update-check`) in `httpapi`.
+- **Body error messages:** `jsonErrorMessage` in `jsonio.go` passes on v2's reason when a value has the right JSON type but doesn't fit the field. For the first time and integer fields that reason isn't fit for a client, so add a case for each:
+  - `base_updated_at`: a bad timestamp gives Go's layout (`parsing time "x" as "2006-01-02T15:04:05Z07:00": …`). Say `field "/base_updated_at" must be an RFC 3339 timestamp` instead.
+  - `position`: `1.5` or `1e3` gives `invalid syntax`, which reads as broken JSON. Say `field "/position" must be an integer` instead. "value out of range" is fine as it is.
+  - Test both messages in full.
 - **Tests:** the endpoint items of SPEC 13.13, including the conflict and overwrite round trip, creating a task with links (and a bad entry creating nothing), removing a listed link with its own `kind` and `id`, and author defaults. The update check uses a fake checker for newer, not configured, and an upstream error.
 - **Done when:** every endpoint in SPEC 13.8 except `/events` works through `httptest`.
 

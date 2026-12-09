@@ -1,0 +1,85 @@
+package httpapi
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+
+	"board/config"
+	"board/tracker"
+	"board/update"
+)
+
+// basePath prefixes every endpoint.
+const basePath = "/api/v1"
+
+// UpdateChecker looks for a newer release, for POST /update-check.
+type UpdateChecker interface {
+	Check(ctx context.Context) (update.Result, error)
+}
+
+type Deps struct {
+	Service  *tracker.Service
+	Settings config.Store
+	Checker  UpdateChecker
+	Changes  <-chan struct{} // signals every commit, this process's own included
+	Author   string          // the default comment author
+	DBPath   string
+	Version  string
+	Logger   *slog.Logger // nil logs nothing
+}
+
+// Server is the API's http.Handler.
+type Server struct {
+	deps    Deps
+	handler http.Handler
+}
+
+func New(d Deps) *Server {
+	if d.Logger == nil {
+		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	s := &Server{deps: d}
+	mux := http.NewServeMux()
+	for _, rt := range s.routes() {
+		mux.Handle(rt.pattern, rt.handler)
+	}
+	// The guard runs before routing, so a refused request never reaches a handler. Logging is outside it,
+	// so refusals are logged too.
+	s.handler = logRequests(d.Logger, guard(newRouter(mux)))
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.handler.ServeHTTP(w, r)
+}
+
+type route struct {
+	pattern string
+	// handler is an endpoint and not any http.Handler, because the router tells a route's handler from
+	// ServeMux's own 404, 405 and redirect handlers by that type. Any other type would have its reply
+	// replaced by a 404.
+	handler endpoint
+}
+
+func (s *Server) routes() []route {
+	return []route{
+		{"GET " + basePath + "/info", s.info},
+		{"GET " + basePath + "/projects", s.listProjects},
+		{"POST " + basePath + "/projects", s.createProject},
+		{"GET " + basePath + "/projects/{key}", s.getProject},
+		{"PATCH " + basePath + "/projects/{key}", s.renameProject},
+		{"DELETE " + basePath + "/projects/{key}", s.deleteProject},
+		{"GET " + basePath + "/projects/{key}/board", s.board},
+	}
+}
+
+// endpoint is a handler that either writes its whole response and returns nil, or writes nothing and returns
+// the error to answer with.
+type endpoint func(w http.ResponseWriter, r *http.Request) error
+
+func (e endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if err := e(w, r); err != nil {
+		writeError(w, err)
+	}
+}

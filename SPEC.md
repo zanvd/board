@@ -227,7 +227,7 @@ Dependency direction: `tui → tracker ← sqlitestore`, and `httpapi → tracke
 
 `modernc.org/sqlite` is pure Go. It needs no C compiler, so building and cross-compiling work with Go alone.
 
-The HTTP API uses only the standard library: `net/http`, `encoding/json`, `log/slog` and `os/signal` (13.11).
+The HTTP API uses only the standard library: `net/http`, `encoding/json/v2`, `log/slog` and `os/signal` (13.11).
 
 ### 4.3 `tracker`
 
@@ -809,7 +809,8 @@ The API needs a few small additions to `tracker` and `sqlitestore`. The TUI keep
   - `board serve` opens the store, builds the service and starts `Watch` as the TUI path does.
   - It then runs an `http.Server` with `ReadHeaderTimeout: 10s` and `IdleTimeout: 120s`. There is no `WriteTimeout`, because event streams stay open.
   - The serving code is `serve(ctx, addr, …)`, which returns when `ctx` is cancelled or `Watch` stops. Only `run` turns `SIGINT` and `SIGTERM` into a cancelled context (`signal.NotifyContext`), so tests can stop the server without sending signals.
-- **Libraries:** standard library only: `net/http` with method and wildcard patterns in `ServeMux`, `encoding/json`, `log/slog` and `os/signal`. There is no router and no SSE library.
+- **Libraries:** standard library only: `net/http` with method and wildcard patterns in `ServeMux`, `encoding/json/v2`, `log/slog` and `os/signal`. There is no router and no SSE library.
+  - JSON uses `encoding/json/v2`, not `encoding/json`. The v1 package matches field names regardless of case, keeps the last of two duplicate fields and replaces invalid UTF-8, so it would accept bodies that 13.5 rejects. v2 rejects all three.
 
 ### 13.12 Not in scope for the API
 - Authentication, authorization, TLS, and listening on anything but a loopback IP
