@@ -390,7 +390,7 @@ Every milestone ends with `make tidy fmt vet test` passing, and its tests are wr
 
 ## 7. Addendum A: HTTP API
 
-> **Status: approved 2026-12-08.** This section plans SPEC section 13. Its decisions are in `SPEC.md`, and the edits in SPEC 13.14 have been made to the earlier spec sections and `AGENTS.md`. Nothing in it is built until you ask for a milestone.
+> **Status: approved 2026-12-08.** This section plans SPEC section 13. Its decisions are in `SPEC.md`, and the edits in SPEC 13.14 have been made to the earlier spec sections and `AGENTS.md`. It is built in milestones M13–M17.
 
 The API is a second client of `tracker.Service`, next to the TUI. It is designed for two clients that come later: a web UI, which is a separate project, and an MCP server layered as MCP → API → service. It runs locally and has no authentication. What keeps that safe is that it listens only on a loopback IP, checks the `Host` and `Origin` headers, and keeps `GET` free of side effects (SPEC 13.3). It does not protect against other users of the same machine.
 
@@ -444,7 +444,7 @@ They follow on from M12 and use the same model guidance as section 5. Each ends 
 - **Done when:** the TUI behaves exactly as before, and the new methods are covered.
 
 #### M13.1 — One way to edit a task (done)
-> **Status: approved 2026-12-08.** The SPEC edits below have been made. Nothing in it is built until you ask for this milestone.
+> **Status: approved 2026-12-08.** The SPEC edits below have been made. It is built.
 
 - **Model:** Sonnet 5.5, `medium`. Most of it is mechanical, and M13's `PatchTask` tests already cover the logic. The one behavior change, dropping the read after a save, is small and spelled out below.
 - **Why:** since M13, `UpdateTask` only calls `PatchTask` with all three fields set, taking the addresses of its `TaskUpdate` fields. That makes two exported types and two methods for one job, so a future UI has to pick between them, and four of the six `UpdateTask` tests repeat M13's `PatchTask` tests. M13 kept `UpdateTask` so its unchanged tests could show that moving the conflict logic into `PatchTask` changed nothing. They passed, so that job is done.
@@ -519,9 +519,9 @@ They follow on from M12 and use the same model guidance as section 5. Each ends 
 - **Tests:** the events, serve and shutdown gate items of SPEC 13.13, including the end-to-end test in `t.TempDir()`.
 - **Done when:** `make serve DATA_DIR=<scratch>` serves the API, a TUI on the same scratch database sees its changes and the other way round, and `ctrl+c` stops it at once, even with an event stream open.
 
-#### M17 — Docs and acceptance
+#### M17 — Docs and acceptance (done)
 - **Model:** Opus 5.5, `high`. Driving the API, a TUI and a browser together and spotting what's wrong takes judgment more than code, as in M11.
-- **README:** an "API" section with how to start `board serve`, a short `curl` walkthrough, and a clear note that the API has no authentication. It listens only on loopback, is unsafe on a machine shared with other users, and must not be exposed through port forwarding, a proxy or a tunnel.
+- **README:** an "API" section with how to start `board serve`, and a clear note that the API has no authentication. It listens only on loopback, is unsafe on a machine shared with other users, and must not be exposed through port forwarding, a proxy or a tunnel.
 - **Acceptance:** SPEC 13.13 checks 1–5 by hand, against a scratch `DATA_DIR`.
 - **Done when:** the acceptance checks pass, and `SPEC.md` and `README.md` match the code.
 

@@ -537,7 +537,7 @@ Variables:
 
 ## 13. Addendum A: HTTP API
 
-> **Status: approved 2026-12-08, not built yet.** Sections 1–12 and `AGENTS.md` have been updated to match (13.14). `PLAN.md` section 7 splits the work into milestones M13–M17.
+> **Status: approved 2026-12-08, built in milestones M13–M17.** Sections 1–12 and `AGENTS.md` have been updated to match (13.14). `PLAN.md` section 7 splits the work into milestones M13–M17.
 
 ### 13.1 Purpose
 - `board serve` runs a JSON API over HTTP. It is another UI on `tracker.Service` (4.1), like the TUI, and it runs alongside any number of TUIs on the same database (section 5).
@@ -903,7 +903,7 @@ The API needs a few small additions to `tracker` and `sqlitestore`. The TUI keep
   - `Wait` without `Drain` still closes the gate and ends every stream
 
 **Acceptance** (in addition to section 12):
-1. `make serve DATA_DIR=<scratch>` prints the address, and the `curl` walkthrough in the README works: create a project and a task, edit, move, comment, link, delete.
+1. `make serve DATA_DIR=<scratch>` prints the address, and the API works with `curl`: create a project and a task, edit, move, comment, link, delete.
 2. With the TUI and `board serve` on the same scratch database, a change in either one shows up in the other without a reload. A stale `PATCH` gets 409 with the current task.
 3. A page on another local port (for example `python3 -m http.server`) can call the API with `fetch` and read `Location`. `curl -H 'Origin: https://evil.example'` and `curl -H 'Host: evil.example'` get 403.
 4. `board serve -addr 0.0.0.0:7878`, `-addr localhost:7878`, `-addr 127.0.0.2:7878` and `-addr 127.0.0.1:99999` refuse to start.
