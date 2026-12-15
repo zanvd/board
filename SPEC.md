@@ -300,7 +300,8 @@ type Tx interface {
 
 ### 4.4 `sqlitestore`
 
-- **Opening:** `Open(path) (*Store, error)` opens the database at `path`, creating it if it is missing, and applies the migrations (3.4). `Close()` closes it.
+- **Opening:** `Open(path, pollInterval) (*Store, error)` opens the database at `path`, creating it if it is missing, and applies the migrations (3.4). `Close()` closes it.
+  - `pollInterval` is how often `Watch` polls (below). It is fixed for the store's life. The app passes 500 ms; tests pass a shorter one so they don't wait on polls. A value that isn't positive is `ErrInvalid`, and nothing is opened.
 - **Transactions:**
   - `Update` runs a write transaction (`BEGIN IMMEDIATE`).
   - `View` runs a read transaction.
@@ -312,7 +313,7 @@ type Tx interface {
   - `DeleteProject` and `DeleteTask` rely on `ON DELETE CASCADE` for the dependent rows.
 - **Settings:** `GetSetting(key) (value string, ok bool, err error)` and `SetSetting(key, value) error` read and write the `settings` table. They satisfy `config.Store`.
 - **`Watch(ctx) (<-chan struct{}, error)`:**
-  - Polls `PRAGMA data_version` on its own connection about every 500 ms.
+  - Polls `PRAGMA data_version` on its own connection every `pollInterval` (500 ms in the app).
   - Sends a signal when the value changes, which means another connection committed. That can be another terminal, or this process's own writes, because `Watch` polls on a connection of its own.
   - Signalling on its own writes makes the TUI reload once more, which is harmless. `board serve`'s live updates rely on it, so that web UI tabs see each other's changes (13.10).
   - SQLite has no change notifications across processes. `data_version` is its documented way to detect commits made by other connections.
@@ -458,7 +459,7 @@ Key bindings are defined once, and the help is generated from the same definitio
 
 1. Parse the arguments: `-version` (prints the version and exits), and the `serve` subcommand with its `-addr` flag (13.2). Any other argument, such as an unknown command or an extra argument after `serve`, prints what was not understood and exits with 2.
 2. Take the data folder from `main.dataDir`, which is set at build time. If it is empty or not absolute, exit with a message saying to build with `make`.
-3. Create the folder if it is missing, and call `sqlitestore.Open(<dataDir>/board.db)`, which creates and migrates the database.
+3. Create the folder if it is missing, and call `sqlitestore.Open(<dataDir>/board.db, 500ms)`, which creates and migrates the database.
 4. Load the settings with `config.Load(store)`, create the service with `tracker.NewService(store, tracker.SystemClock{})`, and start `store.Watch(ctx)`.
 5. Get the comment author (8.5).
 6. Build the update checker from `version.Repo` and `version.Version`.

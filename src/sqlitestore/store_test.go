@@ -14,6 +14,9 @@ import (
 
 var t0 = time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
 
+// testPoll is how often the stores in these tests poll data_version.
+const testPoll = 10 * time.Millisecond
+
 func dbPath(t *testing.T) string {
 	t.Helper()
 	return filepath.Join(t.TempDir(), "board.db")
@@ -21,7 +24,7 @@ func dbPath(t *testing.T) string {
 
 func openAt(t *testing.T, path string) *Store {
 	t.Helper()
-	s, err := Open(path)
+	s, err := Open(path, testPoll)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +110,19 @@ func count(t *testing.T, s *Store, table string) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+func TestOpenRefusesANonPositivePollInterval(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Second} {
+		path := dbPath(t)
+		if _, err := Open(path, d); !errors.Is(err, tracker.ErrInvalid) {
+			t.Errorf("Open(_, %v) = %v, want ErrInvalid", d, err)
+		}
+		// Refused before anything is created.
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("Open(_, %v) left %s: %v", d, path, err)
+		}
+	}
 }
 
 func TestPathWithSpecialCharacters(t *testing.T) {

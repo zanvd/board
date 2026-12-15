@@ -9,17 +9,8 @@ import (
 	"board/tracker"
 )
 
-// quiet is how long a test waits to be sure no signal comes (10 polls set in openWatched).
-const quiet = 100 * time.Millisecond
-
-// openWatched opens a store that polls every 10ms. The interval is set before any Watch starts, because each Watch
-// goroutine reads it.
-func openWatched(t *testing.T, path string) *Store {
-	t.Helper()
-	s := openAt(t, path)
-	s.pollInterval = 10 * time.Millisecond
-	return s
-}
+// quiet is how long a test waits to be sure no signal comes (10 polls of testPoll).
+const quiet = 10 * testPoll
 
 func watch(t *testing.T, s *Store) (<-chan struct{}, context.CancelFunc) {
 	t.Helper()
@@ -55,7 +46,7 @@ func expectNone(t *testing.T, ch <-chan struct{}, after string) {
 
 func TestWatchSignalsCommits(t *testing.T) {
 	path := dbPath(t)
-	watched, other := openWatched(t, path), openAt(t, path)
+	watched, other := openAt(t, path), openAt(t, path)
 	ch, _ := watch(t, watched)
 	expectNone(t, ch, "nothing")
 
@@ -73,7 +64,7 @@ func TestWatchSignalsCommits(t *testing.T) {
 
 func TestWatchIgnoresReadsAndRollbacks(t *testing.T) {
 	path := dbPath(t)
-	watched, other := openWatched(t, path), openAt(t, path)
+	watched, other := openAt(t, path), openAt(t, path)
 	seed(t, other, "PROJ", 1)
 	ch, _ := watch(t, watched)
 
@@ -120,7 +111,7 @@ func TestWatchMergesSignals(t *testing.T) {
 
 func TestWatchersAreIndependent(t *testing.T) {
 	path := dbPath(t)
-	watched, other := openWatched(t, path), openAt(t, path)
+	watched, other := openAt(t, path), openAt(t, path)
 	first, _ := watch(t, watched)
 	second, _ := watch(t, watched)
 
@@ -130,7 +121,7 @@ func TestWatchersAreIndependent(t *testing.T) {
 }
 
 func TestWatchClosesOnCancel(t *testing.T) {
-	ch, cancel := watch(t, openWatched(t, dbPath(t)))
+	ch, cancel := watch(t, openAt(t, dbPath(t)))
 	cancel()
 	select {
 	case _, ok := <-ch:

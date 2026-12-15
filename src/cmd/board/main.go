@@ -137,7 +137,7 @@ func openStore(dir string) (store *sqlitestore.Store, dbPath string, err error) 
 		return nil, "", fmt.Errorf("create data folder: %w", err)
 	}
 	dbPath = filepath.Join(dir, "board.db")
-	store, err = sqlitestore.Open(dbPath)
+	store, err = sqlitestore.Open(dbPath, 500*time.Millisecond)
 	if err != nil {
 		return nil, "", err
 	}

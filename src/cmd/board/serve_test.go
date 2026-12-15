@@ -229,11 +229,14 @@ func readAll(t *testing.T, resp *http.Response) string {
 	return string(b)
 }
 
+// testPoll is how often the stores in these tests poll data_version.
+const testPoll = 10 * time.Millisecond
+
 // openTestStore opens a database in a new temporary folder.
 func openTestStore(t *testing.T) (*sqlitestore.Store, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "board.db")
-	store, err := sqlitestore.Open(path)
+	store, err := sqlitestore.Open(path, testPoll)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,20 +327,21 @@ func TestServeEndToEnd(t *testing.T) {
 	if got := nextBlock(t, blocks, 5*time.Second); !strings.Contains(got, "event: ready") {
 		t.Fatalf("first event %q, want ready", got)
 	}
-	// The server's own writes above signal too. Let them pass, so the next changed can only come from below.
+	// The server's own writes above signal too. Let them pass (no event for 10 polls), so the next changed can only
+	// come from below.
 	for quiet := false; !quiet; {
 		select {
 		case _, ok := <-blocks:
 			if !ok {
 				t.Fatal("the event stream ended")
 			}
-		case <-time.After(1500 * time.Millisecond):
+		case <-time.After(10 * testPoll):
 			quiet = true
 		}
 	}
 
 	// Another process commits.
-	other, err := sqlitestore.Open(path)
+	other, err := sqlitestore.Open(path, testPoll)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +470,7 @@ func TestServeGivesUpOnAHandlerThatDoesNotReturn(t *testing.T) {
 
 	// Another process holds the write lock, so the handler below waits in SQLite's busy timeout (5s), far beyond
 	// both limits.
-	other, err := sqlitestore.Open(path)
+	other, err := sqlitestore.Open(path, testPoll)
 	if err != nil {
 		t.Fatal(err)
 	}

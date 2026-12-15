@@ -31,21 +31,25 @@ type Store struct {
 	// writeMu queues this process's writers, so only writers from other processes wait on SQLite's busy timeout.
 	// SQLite allows a single writer in any case.
 	writeMu sync.Mutex
-	// pollInterval is how often Watch reads data_version.
+	// pollInterval is how often Watch reads data_version. Set once by Open.
 	pollInterval time.Duration
 }
 
-// Open opens the database at path, creating it if it is missing, and migrates it to the latest schema.
-func Open(path string) (*Store, error) {
-	return open(path, migrations)
+// Open opens the database at path, creating it if it's missing, and migrates it to the latest schema.
+func Open(path string, pollInterval time.Duration) (*Store, error) {
+	return open(path, pollInterval, migrations)
 }
 
-func open(path string, steps []string) (*Store, error) {
+func open(path string, pollInterval time.Duration, steps []string) (*Store, error) {
+	if pollInterval <= 0 {
+		return nil, fmt.Errorf("open database %s: poll interval %v is not positive: %w",
+			path, pollInterval, tracker.ErrInvalid)
+	}
 	db, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
 		return nil, fmt.Errorf("open database %s: %w", path, err)
 	}
-	s := &Store{db: db, pollInterval: 500 * time.Millisecond}
+	s := &Store{db: db, pollInterval: pollInterval}
 	if err := s.migrate(steps); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("open database %s: %w", path, err)

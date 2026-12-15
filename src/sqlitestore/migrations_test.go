@@ -13,7 +13,7 @@ import (
 
 func openSteps(t *testing.T, path string, steps []string) *Store {
 	t.Helper()
-	s, err := open(path, steps)
+	s, err := open(path, testPoll, steps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestNewerDatabaseIsRefused(t *testing.T) {
 	s := openSteps(t, path, slices.Concat(migrations, []string{`CREATE TABLE later (x)`}))
 	s.Close()
 
-	_, err := Open(path)
+	_, err := Open(path, testPoll)
 	want := fmt.Sprintf("schema v%d is newer than this build (v%d); pull and rebuild", len(migrations)+1, len(migrations))
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("Open = %v, want an error containing %q", err, want)
@@ -157,7 +157,7 @@ func TestFailingStepChangesNothing(t *testing.T) {
 	s.Close()
 
 	steps := slices.Concat(migrations, []string{`CREATE TABLE extra (x); ALTER TABLE projects ADD COLUMN; `})
-	if _, err := open(path, steps); err == nil {
+	if _, err := open(path, testPoll, steps); err == nil {
 		t.Fatal("open with a broken step succeeded")
 	} else if want := fmt.Sprintf("migrate schema v%d to v%d", len(migrations), len(migrations)+1); !strings.Contains(err.Error(), want) {
 		t.Errorf("error %q does not name the step (%q)", err, want)
@@ -182,7 +182,7 @@ func TestStepBreakingForeignKeysFails(t *testing.T) {
 	s.Close()
 
 	steps := slices.Concat(migrations, []string{`DELETE FROM projects`})
-	_, err := open(path, steps)
+	_, err := open(path, testPoll, steps)
 	if err == nil || !strings.Contains(err.Error(), "tasks row 1 has no matching row in projects") {
 		t.Fatalf("open = %v, want a foreign key error", err)
 	}
@@ -198,7 +198,7 @@ func TestConcurrentOpenMigratesOnce(t *testing.T) {
 	stores := make(chan *Store, 4)
 	for range 4 {
 		go func() {
-			s, err := Open(path)
+			s, err := Open(path, testPoll)
 			errs <- err
 			stores <- s
 		}()
