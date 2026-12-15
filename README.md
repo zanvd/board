@@ -1,7 +1,6 @@
 # Board
 
 A terminal kanban app. Data lives in a SQLite database at `data/board.db` in this checkout.
-See `SPEC.md` for the design.
 
 ## Build and run
 
