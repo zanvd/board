@@ -456,7 +456,7 @@ Key bindings are defined once, and the help is generated from the same definitio
 
 ## 9. Entry point (`cmd/board`)
 
-1. Parse the arguments: `-version` (prints the version and exits), and the `serve` subcommand with its `-addr` flag (13.2).
+1. Parse the arguments: `-version` (prints the version and exits), and the `serve` subcommand with its `-addr` flag (13.2). Any other argument, such as an unknown command or an extra argument after `serve`, prints what was not understood and exits with 2.
 2. Take the data folder from `main.dataDir`, which is set at build time. If it is empty or not absolute, exit with a message saying to build with `make`.
 3. Create the folder if it is missing, and call `sqlitestore.Open(<dataDir>/board.db)`, which creates and migrates the database.
 4. Load the settings with `config.Load(store)`, create the service with `tracker.NewService(store, tracker.SystemClock{})`, and start `store.Watch(ctx)`.
@@ -484,7 +484,7 @@ Variables:
 - `VERSION`: defaults to `git describe --tags --always --dirty`, or `dev`.
 - `REPO`: GitHub `owner/name`, `zanvd/board` by default.
 - `DATA_DIR`: the data folder, `$(CURDIR)/data` by default, so the database stays in the checkout. Override it to run against scratch data, for example `make run DATA_DIR=/tmp/board-scratch`. It must be absolute.
-- `ADDR`: the address `make serve` passes to `-addr`, `127.0.0.1:7878` by default. It must be a loopback IP and port (13.2).
+- `ADDR`: the address `make serve` passes to `-addr`, `127.0.0.1:7878` by default. It must be `127.0.0.1` or `[::1]` and a port (13.2).
 
 `VERSION`, `REPO` and `DATA_DIR` are passed to the build via `-ldflags "-X board/version.Version=… -X board/version.Repo=… -X main.dataDir=…"`. The path is baked in, so moving the checkout requires a rebuild.
 
@@ -551,20 +551,27 @@ Variables:
 ### 13.2 Running
 - **Command:** `board serve [-addr ip:port]`. The default address is `127.0.0.1:7878`. Port `0` picks a free port.
 - **Loopback only:**
-  - The host must be a loopback IP literal, such as `127.0.0.1` or `[::1]`.
+  - The host must be exactly `127.0.0.1` or `[::1]`.
+  - Other loopback IPs, such as `127.0.0.2`, a zoned `[::1%lo]` or `[::ffff:127.0.0.1]`, are refused: the `Host` check of 13.3 accepts no other IP, so the server would start and then refuse every request.
   - Hostnames, including `localhost`, are refused: Go binds only one of the addresses a name resolves to, and the name proves nothing about that address. So are `0.0.0.0`, an empty host (`:7878`) and LAN addresses.
-  - The refusal message is "serve listens only on a loopback IP because the API has no authentication".
-  - After listening, `serve` also checks that the bound address is a loopback IP.
+  - The refusal message is "serve listens only on 127.0.0.1 or [::1] because the API has no authentication".
+  - The port must be a number from 0 to 65535, or `serve` refuses with "the port must be a number from 0 to 65535". Service names such as `http` are refused too.
+  - Both checks run before the data folder is opened, so a refused address changes nothing. `serve` exits with 2.
+  - After listening, `serve` also checks that the bound address is `127.0.0.1` or `::1`.
 - **Startup:** the same data folder and steps as the TUI (section 9, steps 2–6). There is no startup update check, since there is nobody to show it to. Clients ask for one with `POST /update-check`. When it is ready it prints `board API listening on http://<ip>:<port>` to stdout, with the real port.
 - **Logging:** one line per request (method, path, status, duration) to stderr with `log/slog`. Nothing is written to files.
-- **Gate:** the outermost layer of the handler, around the middleware of 13.3, counts the requests in progress. Under one mutex, it either answers 503 `unavailable` because shutdown has started, or adds the request to the count. The count goes down when the handler returns.
-  - It answers 503 rather than dropping the connection, so a request that arrives during shutdown gets an answer it can retry.
+- **Gate:** a layer just inside the middleware of 13.3, before routing, counts the requests in progress. Under one mutex, it either answers 503 `unavailable` because shutdown has started, or adds the request to the count. The count goes down when the handler returns.
+  - It is inside the middleware of 13.3, so its 503 carries `nosniff` and, for a loopback `Origin`, the CORS headers, like any other answer. A page's `fetch` can then read the 503 instead of seeing a CORS error.
+  - Request logging is outside both, so the gate's 503s and the refusals of 13.3 are logged too.
+  - Neither logging nor the middleware of 13.3 touches the store, so the gate doesn't need to count them. During shutdown, a request the middleware refuses still gets its 403, 413 or 415, and a preflight still gets its 204.
+  - Its 503 is rarely seen. Go's `Shutdown` closes the listener before it calls `Drain`, and drops without an answer any request it reads after that, so a client that arrives during shutdown sees a connection error. Only a request that was read just before shutdown started, and reaches the gate after `Drain`, gets the 503.
   - It also makes the count safe to wait on, because no request can join the count once shutdown has started.
 - **Stopping:** on `SIGINT` or `SIGTERM`, in this order:
   1. `Drain`: close the gate, then close every event stream. Streams never end on their own, so they are closed first, through the broadcaster. `Drain` is registered with `http.Server.RegisterOnShutdown`.
   2. `http.Server.Shutdown`, which stops accepting connections and waits up to 5 s for the requests in progress.
+     - Connections that haven't sent a whole request yet are closed at once, along with any accepted after this point. `Shutdown` would otherwise count each one as busy until it is 5 s old, and browsers keep spare connections open, so stopping would take 5 s instead of happening at once.
   3. If those 5 s run out, `http.Server.Close` drops what is left. Go doesn't stop the handlers behind those connections, so a handler can still be inside its `Store.Update`.
-  4. `Wait(ctx)`: wait until no handler is running, with a new 5 s limit that starts after `Close`. It closes the gate as well, in case `Drain` hasn't run yet.
+  4. `Wait(ctx)`: wait until no handler is running, with a new 5 s limit that starts after `Close`. It also closes the gate and ends every event stream, in case `Drain` hasn't run yet.
      - It doesn't reuse the `Shutdown` context: `Wait` only has work when `Shutdown` has run out of time, so that context has always expired by then.
      - Handlers rarely need the time, because each is one transaction whose statements wait at most the 5 s `busy_timeout`. The limit guards against a bug that leaves a handler stuck.
      - If the limit runs out, `Wait` returns `ctx.Err()`. The server logs how many handlers are still running and goes on with the next steps.
@@ -573,6 +580,8 @@ Variables:
   6. Close the store. No poll can still be using it, and no handler either unless `Wait` ran out of time. A handler still running then gets an error from the closed store, or ends with the process.
 
   It then exits with 0, or with 1 if `Wait` ran out of time. Stopping takes at most about 10 s.
+
+  A second `SIGINT` or `SIGTERM` during these steps kills the process at once, with Go's default handling. The store isn't closed then, but a write in progress still commits or rolls back as a whole (WAL rolls it back on the next open).
 - **`Watch` stopping:** `Watch` closes its channel when a poll fails (4.4). Without it, clients would silently stop getting live updates, so the server logs "live updates stopped", shuts down as above and exits with 1. A browser's `EventSource` keeps retrying while the server is down, and an MCP server sees connection errors, so the failure shows up instead of hiding.
 
 ### 13.3 Safety without authentication
@@ -793,6 +802,7 @@ The API needs a few small additions to `tracker` and `sqlitestore`. The TUI keep
 - **On connect:** the stream first subscribes to the broadcaster, so no change can slip in between. It then sends `retry: 2000`, then `event: ready` with `data: {}`. Changes made while a client was disconnected are not replayed, so a client reloads what it shows after every `ready`, including after an automatic reconnect.
 - **On change:** `event: changed` with `data: {}`, whenever `Watch` signals (4.4). There is no detail about what changed. The client reloads what it shows, keeping the selection on the same project key or task ID, like the TUI (section 5). The server's own writes also signal, so web UI tabs see each other's changes.
 - **Coalescing:** a client that is slow to read has at most one `changed` pending, as with `Watch`.
+- **`HEAD`:** gets 405 `method_not_allowed` with `Allow: GET`, and so does every other method but `GET`. `ServeMux` sends `HEAD` to a `GET` pattern, and Go discards the body of a `HEAD` response without an error, so a `HEAD` stream would never end. A client that reuses the connection would then wait forever for its next answer. `ServeMux` would also list `HEAD` in the `Allow` header of the other methods' 405, so the router answers both for this path.
 - **Keep-alive:** a comment line (`: ping`) every 25 s keeps the connection open through browsers and lets the server notice clients that have gone.
 - **Fan-out:** the server runs one `Watch`. A broadcaster in `httpapi` passes its signals to every connected stream.
 - **One stream per browser:** without TLS, browsers talk HTTP/1.1 to the API and allow only 6 connections to it. Every open stream holds one of them, so with 6 tabs each holding its own stream, every other request queues forever. The web UI therefore keeps a single stream per browser and shares it between tabs, for example with a `SharedWorker`, or with one leader tab passing events on over `BroadcastChannel`.
@@ -808,7 +818,8 @@ The API needs a few small additions to `tracker` and `sqlitestore`. The TUI keep
 - **`main`:**
   - `board serve` opens the store, builds the service and starts `Watch` as the TUI path does.
   - It then runs an `http.Server` with `ReadHeaderTimeout: 10s` and `IdleTimeout: 120s`. There is no `WriteTimeout`, because event streams stay open.
-  - The serving code is `serve(ctx, addr, …)`, which returns when `ctx` is cancelled or `Watch` stops. Only `run` turns `SIGINT` and `SIGTERM` into a cancelled context (`signal.NotifyContext`), so tests can stop the server without sending signals.
+  - The serving code is `serve(ctx, store, cfg)`, which returns when `ctx` is cancelled or `Watch` stops. `cfg` holds the address, the database path for `/info`, the writer for the "listening" line, the logger and the 5 s limit, so tests can shorten it.
+  - Only `run` turns `SIGINT` and `SIGTERM` into a cancelled context, so tests can stop the server without sending signals. It uses `signal.Notify` with its own goroutine, not `signal.NotifyContext`: the goroutine calls `signal.Stop` on the first signal, before it cancels the context, so the second one gets Go's default handling (13.2). `NotifyContext` would keep catching signals until `run` returns.
 - **Libraries:** standard library only: `net/http` with method and wildcard patterns in `ServeMux`, `encoding/json/v2`, `log/slog` and `os/signal`. There is no router and no SSE library.
   - JSON uses `encoding/json/v2`, not `encoding/json`. The v1 package matches field names regardless of case, keeps the last of two duplicate fields and replaces invalid UTF-8, so it would accept bodies that 13.5 rejects. v2 rejects all three.
 
@@ -870,27 +881,32 @@ The API needs a few small additions to `tracker` and `sqlitestore`. The TUI keep
   - `ready` on connect, and a change right after subscribing isn't lost
   - `changed` after a signal, and coalescing for a slow client
   - pings, with a shortened interval
+  - `HEAD` gets 405 with `Allow: GET`, and `POST` gets 405 with `Allow: GET` too
   - `Drain` ends every stream
 - **Serve:**
-  - **Address check:** `127.0.0.1:0` and `[::1]:0` are accepted. `localhost:0`, `0.0.0.0:7878`, `:7878` and a LAN address are refused.
+  - **Address check:** `127.0.0.1:0` and `[::1]:0` are accepted. `localhost:0`, `0.0.0.0:7878`, `:7878`, `127.0.0.2:7878`, a LAN address, a missing port and the ports `65536` and `http` are refused, and a refused address doesn't create the data folder.
   - **End to end,** through `serve(ctx, …)` with a database in `t.TempDir()`:
     - start on `127.0.0.1:0`
     - create a project and a task over HTTP, and read the board back
     - see `changed` on the event stream when a second store commits
-    - cancel `ctx` with a stream open: `serve` returns within the 5 s limit, and the store is closed
+    - cancel `ctx` with a stream open: `serve` returns within 1 s, well under the 5 s limit, and the store is closed
+    - cancel `ctx` with a connection open that has sent nothing: `serve` returns within 1 s, and the connection is closed
     - with the limits shortened, a handler that never returns: `serve` still returns, with an error, and the store is closed
   - **`Watch` stopping:** `serve` shuts down and returns an error.
+  - **Connections at shutdown:** only those that haven't sent a whole request are closed, and one reported after shutdown started is closed at once.
+  - **Arguments:** an unknown command and an extra argument after `serve` exit with 2.
+  - **Second signal:** in a child process whose shutdown hangs, a second `SIGINT` kills it.
 - **Shutdown gate:**
-  - after `Drain`, a new request gets 503 `unavailable`, with the JSON body of 13.6 and `nosniff`
+  - after `Drain`, a new request gets 503 `unavailable`, with the JSON body of 13.6 and `nosniff`, and with the CORS headers when it has a loopback `Origin`
   - `Wait` returns nil only once a handler blocked inside the service has finished, and at once when none is running
   - `Wait` returns `ctx.Err()` when its context ends while a handler is still blocked
-  - `Wait` without `Drain` still closes the gate
+  - `Wait` without `Drain` still closes the gate and ends every stream
 
 **Acceptance** (in addition to section 12):
 1. `make serve DATA_DIR=<scratch>` prints the address, and the `curl` walkthrough in the README works: create a project and a task, edit, move, comment, link, delete.
 2. With the TUI and `board serve` on the same scratch database, a change in either one shows up in the other without a reload. A stale `PATCH` gets 409 with the current task.
 3. A page on another local port (for example `python3 -m http.server`) can call the API with `fetch` and read `Location`. `curl -H 'Origin: https://evil.example'` and `curl -H 'Host: evil.example'` get 403.
-4. `board serve -addr 0.0.0.0:7878` and `-addr localhost:7878` refuse to start.
+4. `board serve -addr 0.0.0.0:7878`, `-addr localhost:7878`, `-addr 127.0.0.2:7878` and `-addr 127.0.0.1:99999` refuse to start.
 5. With an event stream open, `SIGINT` stops the server within 5 s, and `git status` shows nothing new outside `data/`.
 
 ### 13.14 Edits made to sections 1–12 and AGENTS.md

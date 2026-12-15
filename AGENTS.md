@@ -43,7 +43,7 @@ Run from the repo root; every target runs inside `src/`.
 | `make tidy` | `go mod tidy` |
 | `make clean` | removes build output (never `data/`) |
 
-`DATA_DIR=<absolute path>` on `make build`, `make run` or `make serve` points the binary at another data folder. `ADDR=<loopback ip:port>` on `make serve` changes the address (default `127.0.0.1:7878`).
+`DATA_DIR=<absolute path>` on `make build`, `make run` or `make serve` points the binary at another data folder. `ADDR=<127.0.0.1 or [::1]>:<port>` on `make serve` changes the address (default `127.0.0.1:7878`).
 
 ## Testing
 - Write tests together with the code, at the level described in SPEC section 11. Each new behavior gets a test; each bug fix gets a regression test.

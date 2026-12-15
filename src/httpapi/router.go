@@ -12,13 +12,28 @@ import (
 // becomes method_not_allowed, and everything else becomes a 404, so nothing is redirected.
 type router struct {
 	mux *http.ServeMux
+	// getOnly holds the paths whose GET endpoint must not answer HEAD, such as the event stream.
+	// ServeMux sends HEAD to every GET pattern, and lists HEAD in the Allow header of a 405, so the router
+	// answers both itself for these paths.
+	getOnly map[string]bool
 }
 
-func newRouter(mux *http.ServeMux) router {
-	return router{mux: mux}
+func newRouter(mux *http.ServeMux, getOnly ...string) router {
+	rt := router{mux: mux, getOnly: map[string]bool{}}
+	for _, p := range getOnly {
+		rt.getOnly[p] = true
+	}
+	return rt
 }
 
 func (rt router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Go drops the body of a HEAD response without an error, so an event stream answering HEAD would never
+	// notice anything and never end, and a client reusing the connection would wait forever.
+	if r.Method == http.MethodHead && rt.getOnly[r.URL.Path] {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, fmt.Errorf("method %s is not allowed on %s: %w", r.Method, r.URL.Path, errMethodNotAllowed))
+		return
+	}
 	// Handler only looks the request up. ServeHTTP has to run the match again, because only it sets the path
 	// values on r.
 	h, _ := rt.mux.Handler(r)
@@ -30,7 +45,11 @@ func (rt router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply := &muxReply{header: http.Header{}}
 	h.ServeHTTP(reply, r)
 	if reply.status == http.StatusMethodNotAllowed {
-		w.Header().Set("Allow", reply.header.Get("Allow"))
+		allow := reply.header.Get("Allow")
+		if rt.getOnly[r.URL.Path] {
+			allow = http.MethodGet
+		}
+		w.Header().Set("Allow", allow)
 		writeError(w, fmt.Errorf("method %s is not allowed on %s: %w", r.Method, r.URL.Path, errMethodNotAllowed))
 		return
 	}

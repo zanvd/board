@@ -399,7 +399,7 @@ The API is a second client of `tracker.Service`, next to the TUI. It is designed
 | # | Decision | Why | SPEC |
 |---|---|---|---|
 | D10 | `board serve` is a subcommand of the same binary. It is a headless process with its own store and `Watch`, like one more terminal. | Section 5 already makes several processes on one database safe. The TUI keeps its current startup. | 13.2, 13.11 |
-| D11 | It listens only on a loopback IP literal, by default `127.0.0.1:7878`, and checks the bound address after listening. Hostnames, `localhost` included, are refused. | Without authentication, the network must not reach it. A hostname doesn't prove which address gets bound. | 13.2 |
+| D11 | It listens only on `127.0.0.1` or `[::1]`, by default `127.0.0.1:7878`, and checks the bound address after listening. Hostnames, `localhost` included, are refused. | Without authentication, the network must not reach it. A hostname doesn't prove which address gets bound. | 13.2 |
 | D12 | Every request has its `Host` checked against loopback names, and its `Origin` (when sent) against loopback origins. Bodies must be `application/json`. `GET` never changes data or calls out, and every response has `nosniff`. | "No auth because it's local" holds only if web pages can't drive it. These checks stop DNS rebinding and cross-site requests. Browsers send no `Origin` on simple `GET`s, so those must be harmless. | 13.3 |
 | D13 | CORS allows any loopback origin, with no configuration, and exposes `Location`. | A web UI on a local dev server works out of the box. Local processes can reach the API anyway, so allowing them costs nothing. | 13.4 |
 | D14 | Versioned JSON under `/api/v1`, `snake_case`, RFC 3339 timestamps with nanoseconds, arrays never `null`, unknown request fields rejected. A malformed path value is a 404. A handler never reads again after a write. | Typos from people and agents fail loudly. Exact timestamps make `base_updated_at` round-trip. A read after a write can make a successful write look like a failure. | 13.5 |
@@ -503,17 +503,18 @@ They follow on from M12 and use the same model guidance as section 5. Each ends 
 - **Tests:** the endpoint items of SPEC 13.13, including the conflict and overwrite round trip, creating a task with links (and a bad entry creating nothing), removing a listed link with its own `kind` and `id`, and author defaults. The update check uses a fake checker for newer, not configured, and an upstream error.
 - **Done when:** every endpoint in SPEC 13.8 except `/events` works through `httptest`.
 
-#### M16 — Events and `board serve`
+#### M16 — Events and `board serve` (done)
 - **Model:** Opus 5.5, `high`. The broadcaster, streaming and shutdown order are concurrency code.
 - **Files:**
   - `httpapi/gate.go`: the shutdown gate and request count, `Drain` and `Wait` (SPEC 13.2)
-  - `httpapi/events.go`: the broadcaster, closing every stream for `Drain`, and the SSE handler, which subscribes before it sends `ready`. The ping interval is an unexported field, so tests can shorten it.
+  - `httpapi/events.go`: the broadcaster, closing every stream for `Drain`, and the SSE handler, which subscribes before it sends `ready`. `httpapi/router.go` refuses `HEAD` on it and answers its other 405s with `Allow: GET`. The ping interval is an unexported field, so tests can shorten it.
   - `cmd/board/main.go`:
     - the `serve` subcommand and `-addr`
-    - `checkAddr`, which accepts only loopback IP literals, and the same check on the bound address
-    - `serve(ctx, …)`, which returns when `ctx` is cancelled or `Watch` stops
-    - `signal.NotifyContext`, only in `run`
+    - `checkAddr`, which accepts only `127.0.0.1` or `[::1]` and a numeric port, and the same check on the bound address
+    - `serve(ctx, store, cfg)`, which returns when `ctx` is cancelled or `Watch` stops
+    - `shutdownSignals`, only in `run`, which stops catching signals after the first so a second one kills the process
     - shutdown in this order: `Drain` (through `RegisterOnShutdown`), `Shutdown` with 5 s, `Close` if that runs out, `Wait` with a new 5 s context, `Watch` drained, store closed, exit 1 if `Wait` ran out
+  - `cmd/board/conns.go`: closes the connections that haven't sent a whole request when shutdown starts
   - `Makefile`: the `serve` target and the `ADDR` variable
 - **Tests:** the events, serve and shutdown gate items of SPEC 13.13, including the end-to-end test in `t.TempDir()`.
 - **Done when:** `make serve DATA_DIR=<scratch>` serves the API, a TUI on the same scratch database sees its changes and the other way round, and `ctrl+c` stops it at once, even with an event stream open.
