@@ -18,6 +18,7 @@ import (
 func noUI(tui.Deps) error { return nil }
 
 func TestCheckDataDir(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		dir     string
@@ -160,6 +161,7 @@ func TestRunReportsUIError(t *testing.T) {
 }
 
 func TestAuthor(t *testing.T) {
+	t.Parallel()
 	userOK := func() (*user.User, error) { return &user.User{Username: "ada"}, nil }
 	userErr := func() (*user.User, error) { return nil, errors.New("no user") }
 	env := func(v string) func(string) string {

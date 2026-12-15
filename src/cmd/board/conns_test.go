@@ -18,6 +18,7 @@ func (c *fakeConn) Close() error {
 }
 
 func TestNewConnsClosesOnlyConnectionsWithoutARequest(t *testing.T) {
+	t.Parallel()
 	var c newConns
 	waiting, busy, idle := &fakeConn{}, &fakeConn{}, &fakeConn{}
 	for _, conn := range []*fakeConn{waiting, busy, idle} {

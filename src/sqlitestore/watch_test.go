@@ -45,6 +45,7 @@ func expectNone(t *testing.T, ch <-chan struct{}, after string) {
 }
 
 func TestWatchSignalsCommits(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	watched, other := openAt(t, path), openAt(t, path)
 	ch, _ := watch(t, watched)
@@ -63,6 +64,7 @@ func TestWatchSignalsCommits(t *testing.T) {
 }
 
 func TestWatchIgnoresReadsAndRollbacks(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	watched, other := openAt(t, path), openAt(t, path)
 	seed(t, other, "PROJ", 1)
@@ -84,6 +86,7 @@ func TestWatchIgnoresReadsAndRollbacks(t *testing.T) {
 }
 
 func TestWatchMergesSignals(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	watched, other := openAt(t, path), openAt(t, path)
 	ticks := make(chan time.Time)
@@ -110,6 +113,7 @@ func TestWatchMergesSignals(t *testing.T) {
 }
 
 func TestWatchersAreIndependent(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	watched, other := openAt(t, path), openAt(t, path)
 	first, _ := watch(t, watched)
@@ -121,6 +125,7 @@ func TestWatchersAreIndependent(t *testing.T) {
 }
 
 func TestWatchClosesOnCancel(t *testing.T) {
+	t.Parallel()
 	ch, cancel := watch(t, openAt(t, dbPath(t)))
 	cancel()
 	select {
@@ -134,6 +139,7 @@ func TestWatchClosesOnCancel(t *testing.T) {
 }
 
 func TestWatchFailsToStart(t *testing.T) {
+	t.Parallel()
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if ch, err := newStore(t).Watch(cancelled); err == nil || ch != nil {

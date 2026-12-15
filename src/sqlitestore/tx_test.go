@@ -11,6 +11,7 @@ import (
 )
 
 func TestRoundTrip(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	t1 := t0.Add(90 * time.Minute)
 	update(t, s, func(tx tracker.Tx) error {
@@ -76,6 +77,7 @@ func TestRoundTrip(t *testing.T) {
 }
 
 func TestTimestampsRoundTripExactly(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	zone := time.FixedZone("CET", 3600)
 	created := time.Date(2026, 3, 29, 1, 59, 59, 123456789, zone)
@@ -108,6 +110,7 @@ func TestTimestampsRoundTripExactly(t *testing.T) {
 }
 
 func TestViewRefusesWrites(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	seed(t, s, "PROJ", 1)
 	writes := map[string]func(tracker.Tx) error{
@@ -132,6 +135,7 @@ func TestViewRefusesWrites(t *testing.T) {
 }
 
 func TestDeleteProjectCascades(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	seed(t, s, "PROJ", 3)
 	seed(t, s, "KEEP", 2)
@@ -166,6 +170,7 @@ func TestDeleteProjectCascades(t *testing.T) {
 }
 
 func TestDeleteTaskCascades(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	seed(t, s, "PROJ", 3)
 	update(t, s, func(tx tracker.Tx) error {
@@ -196,6 +201,7 @@ func TestDeleteTaskCascades(t *testing.T) {
 }
 
 func TestDeleteMissingIsNotFound(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	seed(t, s, "PROJ", 1)
 	ops := map[string]func(tracker.Tx) error{
@@ -218,6 +224,7 @@ func TestDeleteMissingIsNotFound(t *testing.T) {
 // Regression tests: an INSERT OR REPLACE would delete the old row first, and ON DELETE CASCADE would take dependent
 // rows with it.
 func TestSaveKeepsDependentRows(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	seed(t, s, "PROJ", 2)
 	update(t, s, func(tx tracker.Tx) error {
@@ -252,6 +259,7 @@ func TestSaveKeepsDependentRows(t *testing.T) {
 }
 
 func TestSaveTaskReplacesLinks(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	seed(t, s, "PROJ", 3)
 	save := func(links tracker.Links) {
@@ -273,6 +281,7 @@ func TestSaveTaskReplacesLinks(t *testing.T) {
 }
 
 func TestCommentIDsNotReused(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := openAt(t, path)
 	seed(t, s, "PROJ", 2)
@@ -302,6 +311,7 @@ func TestCommentIDsNotReused(t *testing.T) {
 }
 
 func TestWritesBreakingTheSchemaFailAndChangeNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		write func(tracker.Tx) error
@@ -369,6 +379,7 @@ func TestWritesBreakingTheSchemaFailAndChangeNothing(t *testing.T) {
 }
 
 func TestUpdateCommentChangesOnlyBodyAndUpdatedAt(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	seed(t, s, "PROJ", 2)
 	update(t, s, func(tx tracker.Tx) error {

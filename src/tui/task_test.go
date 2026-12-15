@@ -87,6 +87,7 @@ func (f *fixture) selectedItem() string {
 }
 
 func TestTaskOpensFromBoard(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo)
 	f.send(keyRune('j'))
 	f.send(keyEnter)
@@ -106,6 +107,7 @@ func TestTaskOpensFromBoard(t *testing.T) {
 }
 
 func TestTaskCreatedOpensWithFocusInDescription(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t)
 	f.send(keyRune('n'))
 	f.typeKeys("New")
@@ -121,6 +123,7 @@ func TestTaskCreatedOpensWithFocusInDescription(t *testing.T) {
 }
 
 func TestTaskFocusOrder(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	ts := f.task()
 	want := []taskFocus{focusSummary, focusStatus, focusDescription, focusPane, focusSummary}
@@ -142,6 +145,7 @@ func TestTaskFocusOrder(t *testing.T) {
 }
 
 func TestTaskStatusKeys(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	ts := f.task()
 	ts.setFocus(focusStatus)
@@ -170,6 +174,7 @@ func TestTaskStatusKeys(t *testing.T) {
 }
 
 func TestTaskSave(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, inProgress)
 	ts := f.task()
 	ts.setFocus(focusStatus)
@@ -209,6 +214,7 @@ func TestTaskSave(t *testing.T) {
 }
 
 func TestTaskSaveShowsTheSavedLinksAndCommentsWithoutReadingThemBack(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo)
 	ts := f.task()
 	// Added elsewhere, with no watch signal yet, so the right pane doesn't list them yet.
@@ -249,6 +255,7 @@ func TestTaskSaveShowsTheSavedLinksAndCommentsWithoutReadingThemBack(t *testing.
 }
 
 func TestTaskCommandLettersAreTypedInTextFields(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo)
 	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
 	f.comment(t, "PROJ-1", "Hello")
@@ -271,6 +278,7 @@ func TestTaskCommandLettersAreTypedInTextFields(t *testing.T) {
 }
 
 func TestTaskRefreshWhileTypingKeepsTheSummary(t *testing.T) {
+	t.Parallel()
 	// A space alone is no unsaved change, since saving trims it, but a refresh must not take it away.
 	tests := []struct {
 		name string
@@ -300,6 +308,7 @@ func TestTaskRefreshWhileTypingKeepsTheSummary(t *testing.T) {
 }
 
 func TestTaskSaveWithoutUnsavedChangesShowsStoredValues(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	ts := f.task()
 	ts.setFocus(focusSummary)
@@ -322,6 +331,7 @@ func TestTaskSaveWithoutUnsavedChangesShowsStoredValues(t *testing.T) {
 }
 
 func TestTaskSummarySpacesAreNoChange(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	ts := f.task()
 	ts.setFocus(focusSummary)
@@ -332,6 +342,7 @@ func TestTaskSummarySpacesAreNoChange(t *testing.T) {
 }
 
 func TestTaskSaveRejectsEmptySummary(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	ts := f.task()
 	ts.setFocus(focusSummary)
@@ -350,6 +361,7 @@ func TestTaskSaveRejectsEmptySummary(t *testing.T) {
 }
 
 func TestTaskDescriptionWithTabsIsNotAChange(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t)
 	const desc = "a\tb\r\nc"
 	if _, err := f.svc.CreateTask("PROJ", tracker.NewTask{Summary: "Tabs", Description: desc, Status: todo}); err != nil {
@@ -371,6 +383,7 @@ func TestTaskDescriptionWithTabsIsNotAChange(t *testing.T) {
 }
 
 func TestTaskConflictDialog(t *testing.T) {
+	t.Parallel()
 	// setup opens PROJ-1, adds " mine" to its summary, and changes its description in another window.
 	setup := func(t *testing.T) (*fixture, *taskScreen) {
 		f := newTaskFixture(t, todo)
@@ -456,6 +469,7 @@ func TestTaskConflictDialog(t *testing.T) {
 }
 
 func TestTaskLiveRefreshWithoutUnsavedChangesShowsStoredValues(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo)
 	ts := f.task()
 	f.updateElsewhere(t, "PROJ-1", func(p *tracker.TaskPatch) {
@@ -479,6 +493,7 @@ func TestTaskLiveRefreshWithoutUnsavedChangesShowsStoredValues(t *testing.T) {
 }
 
 func TestTaskLinkAndCommentChangesKeepTheDraft(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo)
 	ts := f.task()
 	ts.setFocus(focusSummary)
@@ -518,6 +533,7 @@ func TestTaskLinkAndCommentChangesKeepTheDraft(t *testing.T) {
 }
 
 func TestTaskLeavingWithUnsavedChangesAsks(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	ts := f.task()
 	ts.setFocus(focusSummary)
@@ -549,6 +565,7 @@ func TestTaskLeavingWithUnsavedChangesAsks(t *testing.T) {
 }
 
 func TestTaskQuittingWithUnsavedChangesAsks(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	ts := f.task()
 	ts.setFocus(focusStatus)
@@ -576,6 +593,7 @@ func TestTaskQuittingWithUnsavedChangesAsks(t *testing.T) {
 }
 
 func TestTaskOpenLinkedTask(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo, todo)
 	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
 	f.link(t, "PROJ-2", tracker.LinkRelated, "PROJ-3")
@@ -611,6 +629,7 @@ func TestTaskOpenLinkedTask(t *testing.T) {
 }
 
 func TestTaskOpenLinkedTaskWithUnsavedChangesAsks(t *testing.T) {
+	t.Parallel()
 	// setup opens PROJ-1, which blocks PROJ-2, adds "!" to its summary, and presses enter on the link.
 	setup := func(t *testing.T) (*fixture, *taskScreen) {
 		f := newTaskFixture(t, todo, todo)
@@ -682,6 +701,7 @@ func TestTaskOpenLinkedTaskWithUnsavedChangesAsks(t *testing.T) {
 }
 
 func TestTaskSaveQuestionWhenATaskIsDeletedElsewhere(t *testing.T) {
+	t.Parallel()
 	// setup opens PROJ-1, which blocks PROJ-2, adds "!" to its summary, and asks to open PROJ-2.
 	setup := func(t *testing.T) (*fixture, *taskScreen) {
 		f := newTaskFixture(t, todo, todo)
@@ -760,6 +780,7 @@ func TestTaskSaveQuestionWhenATaskIsDeletedElsewhere(t *testing.T) {
 }
 
 func TestTaskOpenLinkedTaskDeletedElsewhere(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo)
 	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
 	f.send(dataChangedMsg{})
@@ -779,6 +800,7 @@ func TestTaskOpenLinkedTaskDeletedElsewhere(t *testing.T) {
 }
 
 func TestTaskClickInPaneFocusesIt(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo, todo)
 	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
 	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-3")
@@ -792,6 +814,7 @@ func TestTaskClickInPaneFocusesIt(t *testing.T) {
 }
 
 func TestTaskAddLink(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo)
 	f.send(keyRune('a'))
 	d := f.m.dialog
@@ -819,6 +842,7 @@ func TestTaskAddLink(t *testing.T) {
 }
 
 func TestTaskAddLinkErrors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		kind  int // index into the kind options
 		id    string
@@ -866,6 +890,7 @@ func TestTaskAddLinkErrors(t *testing.T) {
 }
 
 func TestTaskRemoveLinkDoesNotAsk(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo, todo)
 	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
 	f.link(t, "PROJ-3", tracker.LinkBlocks, "PROJ-1")
@@ -897,6 +922,7 @@ func commentHead(author string, at time.Time, edited bool) *regexp.Regexp {
 }
 
 func TestTaskComments(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	created := f.clock.Now()
 
@@ -957,6 +983,7 @@ func TestTaskComments(t *testing.T) {
 }
 
 func TestTaskSecondClickOnCommentEditsIt(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo)
 	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
 	c := f.comment(t, "PROJ-1", "Hello")
@@ -972,6 +999,7 @@ func TestTaskSecondClickOnCommentEditsIt(t *testing.T) {
 }
 
 func TestTaskEditCommentDeletedElsewhere(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	c := f.comment(t, "PROJ-1", "Hello")
 	f.send(dataChangedMsg{})
@@ -987,6 +1015,7 @@ func TestTaskEditCommentDeletedElsewhere(t *testing.T) {
 }
 
 func TestTaskDeletedElsewhereGoesBack(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo)
 	ts := f.task()
 	ts.setFocus(focusSummary)
@@ -1004,6 +1033,7 @@ func TestTaskDeletedElsewhereGoesBack(t *testing.T) {
 }
 
 func TestTaskDialogActionOnTaskDeletedElsewhere(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo)
 	f.send(keyRune('c'))
 	f.typeKeys("Too late")
@@ -1020,6 +1050,7 @@ func TestTaskDialogActionOnTaskDeletedElsewhere(t *testing.T) {
 }
 
 func TestTaskReloadKeepsSelection(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo, todo, todo)
 	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
 	c1 := f.comment(t, "PROJ-1", "one")
@@ -1048,6 +1079,7 @@ func TestTaskReloadKeepsSelection(t *testing.T) {
 }
 
 func TestTaskMouseFocus(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	ts := f.task()
 	f.click(t, summaryZone)
@@ -1069,6 +1101,7 @@ func TestTaskMouseFocus(t *testing.T) {
 }
 
 func TestTaskWheelScrollsPaneWithoutMovingSelection(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	for i := range 15 {
 		f.comment(t, "PROJ-1", fmt.Sprintf("comment %d", i))
@@ -1102,6 +1135,7 @@ func TestTaskWheelScrollsPaneWithoutMovingSelection(t *testing.T) {
 }
 
 func TestTaskScrollingUpShowsTheGroupHeading(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo, todo, todo)
 	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-2")
 	f.link(t, "PROJ-1", tracker.LinkBlocks, "PROJ-3")
@@ -1131,6 +1165,7 @@ func TestTaskScrollingUpShowsTheGroupHeading(t *testing.T) {
 }
 
 func TestTaskCursorBlinksAgainWhenShownAgain(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	f.task().setFocus(focusSummary)
 	f.send(tabClickedMsg{tab: tabSettings}) // the tab works with a text field focused
@@ -1144,6 +1179,7 @@ func TestTaskCursorBlinksAgainWhenShownAgain(t *testing.T) {
 }
 
 func TestTaskPanesStackBelow100Columns(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	if v := f.view(); !strings.Contains(v, "│ Links (0)") {
 		t.Errorf("at 120 columns the panes aren't side by side:\n%s", v)
@@ -1193,6 +1229,7 @@ func (e *fakeEditor) Edit(path string, done func(error) tea.Msg) tea.Cmd {
 }
 
 func TestTaskExternalEditor(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, ed *fakeEditor) (*fixture, *taskScreen) {
 		f := newTaskFixture(t, todo)
 		f.m.env.deps.Editor = ed
@@ -1300,6 +1337,7 @@ func TestTaskExternalEditor(t *testing.T) {
 }
 
 func TestEditorCommand(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		env  map[string]string
 		want []string
@@ -1318,6 +1356,7 @@ func TestEditorCommand(t *testing.T) {
 }
 
 func TestTaskRestylesOnBackgroundChange(t *testing.T) {
+	t.Parallel()
 	f := newTaskFixture(t, todo)
 	ts := f.task()
 	f.send(tea.BackgroundColorMsg{Color: lightBackground{}})
@@ -1328,6 +1367,7 @@ func TestTaskRestylesOnBackgroundChange(t *testing.T) {
 }
 
 func TestTaskHelpListsItsKeys(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		focus   taskFocus
 		wantNum int
@@ -1359,6 +1399,7 @@ func TestTaskHelpListsItsKeys(t *testing.T) {
 }
 
 func TestTaskLongSummaryStaysOnOneLine(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo)
 	long := "BEGIN " + strings.Repeat("word ", 30) + "END"
 	cur := f.stored(t, "PROJ-1").Task
@@ -1373,6 +1414,7 @@ func TestTaskLongSummaryStaysOnOneLine(t *testing.T) {
 }
 
 func TestErrTextDropsTheSentinels(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		err  error
 		want string

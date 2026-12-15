@@ -33,6 +33,7 @@ func crumbs(m *Model) string {
 }
 
 func TestHelpKeyIgnoredWhileTextFieldHasFocus(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	s := &fakeScreen{kind: kindTask, crumb: "PROJ-1", text: true}
 	stackOf(m, s)
@@ -65,6 +66,7 @@ func TestHelpKeyIgnoredWhileTextFieldHasFocus(t *testing.T) {
 }
 
 func TestHelpKeyGoesToDialogField(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	d := newDialog(m.env, "Name", lineField("Name", ""))
 	m.openDialog(d)
@@ -78,6 +80,7 @@ func TestHelpKeyGoesToDialogField(t *testing.T) {
 }
 
 func TestHelpListsEveryBindingOfTheActiveScreen(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
 	up := key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "move up"))
@@ -121,6 +124,7 @@ var ansiSeq = regexp.MustCompile(`\x1b\[[0-9;:]*[A-Za-z]`)
 func plain(s string) string { return ansiSeq.ReplaceAllString(s, "") }
 
 func TestStatusClearedOnlyByItsOwnSeq(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	m.setStatus("first", false)
 	first := m.statusSeq
@@ -140,6 +144,7 @@ func TestStatusClearedOnlyByItsOwnSeq(t *testing.T) {
 }
 
 func TestSetStatusClearsAfterTTL(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	if m.statusTTL != 4*time.Second {
 		t.Errorf("a new model keeps status messages for %v, want 4s (A12)", m.statusTTL)
@@ -156,6 +161,7 @@ func TestSetStatusClearsAfterTTL(t *testing.T) {
 }
 
 func TestDataChangedReloadsAndWaitsForNextSignal(t *testing.T) {
+	t.Parallel()
 	changes := make(chan struct{}, 1)
 	m := newTestModel(t, Deps{Changes: changes})
 	s := &fakeScreen{kind: kindBoard, crumb: "PROJ"}
@@ -175,6 +181,7 @@ func TestDataChangedReloadsAndWaitsForNextSignal(t *testing.T) {
 }
 
 func TestWaitForChangeStopsWhenWatchCloses(t *testing.T) {
+	t.Parallel()
 	changes := make(chan struct{})
 	m := newTestModel(t, Deps{Changes: changes})
 	m.statusTTL = time.Millisecond
@@ -201,6 +208,7 @@ func TestWaitForChangeStopsWhenWatchCloses(t *testing.T) {
 }
 
 func TestPasteGoesOnlyToOpenDialog(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	s := &fakeScreen{kind: kindTask, crumb: "PROJ-1", text: true}
 	stackOf(m, s)
@@ -229,6 +237,7 @@ func TestPasteGoesOnlyToOpenDialog(t *testing.T) {
 }
 
 func TestTabClickIgnoredWhileDialogOpen(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	m.openDialog(newDialog(m.env, "Name", lineField("Name", "")))
 	m.Update(tabClickedMsg{tab: tabSettings})
@@ -238,6 +247,7 @@ func TestTabClickIgnoredWhileDialogOpen(t *testing.T) {
 }
 
 func TestFollowUpDialogStaysOpen(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	second := newConfirm(m.env, "Really?", "", func() (tea.Cmd, error) { return nil, nil })
 	first := newDialog(m.env, "First", lineField("A", ""))
@@ -250,6 +260,7 @@ func TestFollowUpDialogStaysOpen(t *testing.T) {
 }
 
 func TestShortTerminalKeepsHeaderAndFooter(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	tall := &fakeScreen{kind: kindBoard, crumb: "PROJ"}
 	stackOf(m, tall)
@@ -264,6 +275,7 @@ func TestShortTerminalKeepsHeaderAndFooter(t *testing.T) {
 }
 
 func TestReloadErrorShowsMessage(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	s := &fakeScreen{kind: kindBoard, crumb: "PROJ", reloadErr: errors.New("tasks row \"PROJ-3\": invalid status")}
 	stackOf(m, s)
@@ -274,6 +286,7 @@ func TestReloadErrorShowsMessage(t *testing.T) {
 }
 
 func TestDeletedElsewhereGoesBack(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	notFound := fmt.Errorf("task %q: %w", "PROJ-2", tracker.ErrNotFound)
 	board := &fakeScreen{kind: kindBoard, crumb: "PROJ"}
@@ -304,6 +317,7 @@ func TestDeletedElsewhereGoesBack(t *testing.T) {
 }
 
 func TestDeletedMessageKeptWhenScreenBelowFails(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	board := &fakeScreen{kind: kindBoard, crumb: "PROJ", reloadErr: errors.New("tasks row \"PROJ-3\": invalid status")}
 	task := &fakeScreen{kind: kindTask, crumb: "PROJ-2", reloadErr: fmt.Errorf("task: %w", tracker.ErrNotFound)}
@@ -321,6 +335,7 @@ func TestDeletedMessageKeptWhenScreenBelowFails(t *testing.T) {
 }
 
 func TestClosingScreensClosesDialog(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	board := &fakeScreen{kind: kindBoard, crumb: "PROJ"}
 	stackOf(m, board, &fakeScreen{kind: kindTask, crumb: "PROJ-1"})
@@ -341,6 +356,7 @@ func TestClosingScreensClosesDialog(t *testing.T) {
 }
 
 func TestEscGoesBack(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	board := &fakeScreen{kind: kindBoard, crumb: "PROJ"}
 	task := &fakeScreen{kind: kindTask, crumb: "PROJ-1", text: true}
@@ -366,6 +382,7 @@ func TestEscGoesBack(t *testing.T) {
 }
 
 func TestLeavingUnsavedScreenAsks(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	board := &fakeScreen{kind: kindBoard, crumb: "PROJ"}
 	task := &fakeScreen{kind: kindTask, crumb: "PROJ-1", unsaved: true}
@@ -397,6 +414,7 @@ func TestLeavingUnsavedScreenAsks(t *testing.T) {
 }
 
 func TestSettingsOpensOnTop(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	board := &fakeScreen{kind: kindBoard, crumb: "PROJ"}
 	stackOf(m, board)
@@ -417,6 +435,7 @@ func TestSettingsOpensOnTop(t *testing.T) {
 }
 
 func TestTabs(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 
 	// [Board] does nothing while no project is open.
@@ -441,6 +460,7 @@ func TestTabs(t *testing.T) {
 }
 
 func TestTabClickWithMouse(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	x, y := zonePos(t, m, tabZone(tabSettings))
 	m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
@@ -450,6 +470,7 @@ func TestTabClickWithMouse(t *testing.T) {
 }
 
 func TestHeaderShowsBreadcrumbAndTabs(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	stackOf(m, &fakeScreen{kind: kindBoard, crumb: "PROJ"}, &fakeScreen{kind: kindTask, crumb: "PROJ-1"})
 	header, _, _ := strings.Cut(m.View().Content, "\n")
@@ -461,6 +482,7 @@ func TestHeaderShowsBreadcrumbAndTabs(t *testing.T) {
 }
 
 func TestQuit(t *testing.T) {
+	t.Parallel()
 	t.Run("q without unsaved changes", func(t *testing.T) {
 		m := newTestModel(t, Deps{})
 		if _, cmd := m.Update(keyRune('q')); !isQuit(cmd) {
@@ -530,6 +552,7 @@ func TestQuit(t *testing.T) {
 }
 
 func TestStartupUpdateCheck(t *testing.T) {
+	t.Parallel()
 	newer := update.Result{Latest: "v1.2.0", URL: "https://example.test/r/v1.2.0", Newer: true}
 	tests := []struct {
 		name       string
@@ -566,6 +589,7 @@ func TestStartupUpdateCheck(t *testing.T) {
 }
 
 func TestManualUpdateResultReachesScreen(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	s := &fakeScreen{kind: kindSettings, crumb: "Settings"}
 	stackOf(m, s)
@@ -594,6 +618,7 @@ func runBatch(m *Model, cmd tea.Cmd) {
 }
 
 func TestBackgroundColourSwitchesStyles(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	d := newDialog(m.env, "Edit", lineField("Title", ""), textField("Body", ""))
 	m.openDialog(d)

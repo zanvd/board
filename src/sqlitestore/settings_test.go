@@ -27,12 +27,14 @@ func setSetting(t *testing.T, s *Store, key, value string) {
 }
 
 func TestSettingMissing(t *testing.T) {
+	t.Parallel()
 	if v, ok := getSetting(t, newStore(t), settingKey); ok || v != "" {
 		t.Errorf("missing key = %q, %v; want \"\", false", v, ok)
 	}
 }
 
 func TestSetSettingOverwrites(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	for _, want := range []string{"false", "true", "false"} {
 		setSetting(t, s, settingKey, want)
@@ -46,6 +48,7 @@ func TestSetSettingOverwrites(t *testing.T) {
 }
 
 func TestSettingValuesRoundTrip(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	for _, want := range []string{
 		"",
@@ -63,6 +66,7 @@ func TestSettingValuesRoundTrip(t *testing.T) {
 }
 
 func TestSettingKeysAreIndependent(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	setSetting(t, s, "a", "1")
 	setSetting(t, s, "b", "2")
@@ -79,6 +83,7 @@ func TestSettingKeysAreIndependent(t *testing.T) {
 }
 
 func TestSettingsSharedAndKept(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	a, b := openAt(t, path), openAt(t, path)
 	setSetting(t, a, settingKey, "false")
@@ -98,6 +103,7 @@ func TestSettingsSharedAndKept(t *testing.T) {
 }
 
 func TestSettingsConcurrentWriters(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	stores := []*Store{openAt(t, path), openAt(t, path)}
 	const perStore = 20
@@ -128,6 +134,7 @@ func TestSettingsConcurrentWriters(t *testing.T) {
 }
 
 func TestSettingErrorsNameTheKey(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	s.Close()
 	if _, ok, err := s.GetSetting(settingKey); err == nil || ok || !strings.Contains(err.Error(), settingKey) {

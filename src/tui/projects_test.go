@@ -111,6 +111,7 @@ func flat(s string) string {
 }
 
 func TestProjectsEmptyHint(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if v := f.view(); !strings.Contains(v, "No projects yet. Press n to create") {
 		t.Errorf("empty list shows no hint:\n%s", v)
@@ -126,6 +127,7 @@ func TestProjectsEmptyHint(t *testing.T) {
 }
 
 func TestProjectsShowCounts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA", "BB")
 	f.addTask(t, "BB", tracker.StatusTodo)
 	f.addTask(t, "BB", tracker.StatusTodo)
@@ -144,6 +146,7 @@ func TestProjectsShowCounts(t *testing.T) {
 }
 
 func TestProjectsNarrowKeepsCountsAndTruncatesName(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA")
 	if _, err := f.svc.CreateProject("LONGNAME", "A very long project name that cannot possibly fit on this row"); err != nil {
 		t.Fatal(err)
@@ -165,6 +168,7 @@ func TestProjectsNarrowKeepsCountsAndTruncatesName(t *testing.T) {
 }
 
 func TestProjectsMoveCursorWithKeys(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA", "BB", "CC")
 	steps := []struct {
 		key  tea.KeyPressMsg
@@ -186,6 +190,7 @@ func TestProjectsMoveCursorWithKeys(t *testing.T) {
 }
 
 func TestProjectsOpenWithEnter(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA", "BB")
 	f.send(keyRune('j'))
 	f.send(keyEnter)
@@ -195,6 +200,7 @@ func TestProjectsOpenWithEnter(t *testing.T) {
 }
 
 func TestProjectsOpenWithTwoClicks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA", "BB")
 
 	f.click(t, projectZone("BB"))
@@ -208,6 +214,7 @@ func TestProjectsOpenWithTwoClicks(t *testing.T) {
 }
 
 func TestProjectsClickOtherRowSelectsOnly(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA", "BB")
 	f.click(t, projectZone("BB"))
 	f.click(t, projectZone("AA"))
@@ -217,6 +224,7 @@ func TestProjectsClickOtherRowSelectsOnly(t *testing.T) {
 }
 
 func TestProjectsCreate(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA")
 	f.send(keyRune('n'))
 	if f.m.dialog == nil {
@@ -246,6 +254,7 @@ func TestProjectsCreate(t *testing.T) {
 }
 
 func TestProjectsCreateValidation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		key   string
@@ -288,6 +297,7 @@ func TestProjectsCreateValidation(t *testing.T) {
 }
 
 func TestProjectsCancelDialog(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA")
 	f.send(keyRune('n'))
 	f.typeKeys("zz")
@@ -298,6 +308,7 @@ func TestProjectsCancelDialog(t *testing.T) {
 }
 
 func TestProjectsRename(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA", "BB")
 	f.send(keyRune('j'))
 	f.send(keyRune('r'))
@@ -332,6 +343,7 @@ func TestProjectsRename(t *testing.T) {
 }
 
 func TestProjectsRenameProjectGoneElsewhere(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA")
 	f.send(keyRune('r'))
 	if err := f.svc.DeleteProject("AA"); err != nil {
@@ -345,6 +357,7 @@ func TestProjectsRenameProjectGoneElsewhere(t *testing.T) {
 }
 
 func TestProjectsDeleteNeedsTheKey(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA", "BB")
 	f.addTask(t, "BB", tracker.StatusTodo)
 	f.addTask(t, "BB", tracker.StatusDone)
@@ -388,6 +401,7 @@ func TestProjectsDeleteNeedsTheKey(t *testing.T) {
 }
 
 func TestProjectsDeleteCancel(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA")
 	f.send(keyRune('d'))
 	f.typeKeys("aa")
@@ -401,6 +415,7 @@ func TestProjectsDeleteCancel(t *testing.T) {
 }
 
 func TestProjectsReloadKeepsSelection(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "BB", "CC", "DD")
 	f.send(keyRune('j')) // CC
 
@@ -433,6 +448,7 @@ func TestProjectsReloadKeepsSelection(t *testing.T) {
 }
 
 func TestProjectsWheelScrollsWithoutMovingSelection(t *testing.T) {
+	t.Parallel()
 	var keys []string
 	for i := range 12 {
 		keys = append(keys, fmt.Sprintf("A%c", 'A'+i))
@@ -474,6 +490,7 @@ func TestProjectsWheelScrollsWithoutMovingSelection(t *testing.T) {
 }
 
 func TestProjectsKeepCursorVisible(t *testing.T) {
+	t.Parallel()
 	var keys []string
 	for i := range 12 {
 		keys = append(keys, fmt.Sprintf("A%c", 'A'+i))
@@ -489,6 +506,7 @@ func TestProjectsKeepCursorVisible(t *testing.T) {
 }
 
 func TestProjectsHelpListsItsKeys(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA")
 	f.send(tea.WindowSizeMsg{Width: 200, Height: 40})
 	f.send(keyRune('?'))

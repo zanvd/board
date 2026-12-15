@@ -113,6 +113,7 @@ func count(t *testing.T, s *Store, table string) int {
 }
 
 func TestOpenRefusesANonPositivePollInterval(t *testing.T) {
+	t.Parallel()
 	for _, d := range []time.Duration{0, -time.Second} {
 		path := dbPath(t)
 		if _, err := Open(path, d); !errors.Is(err, tracker.ErrInvalid) {
@@ -126,6 +127,7 @@ func TestOpenRefusesANonPositivePollInterval(t *testing.T) {
 }
 
 func TestPathWithSpecialCharacters(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "my data?x=1#frag %20")
 	path := filepath.Join(dir, "board.db")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -143,6 +145,7 @@ func TestPathWithSpecialCharacters(t *testing.T) {
 }
 
 func TestConnectionPragmas(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	for range 3 {
 		conn, err := s.db.Conn(t.Context())
@@ -166,6 +169,7 @@ func TestConnectionPragmas(t *testing.T) {
 }
 
 func TestUpdateRollsBack(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	seed(t, s, "PROJ", 1)
 	boom := errors.New("boom")
@@ -203,6 +207,7 @@ func TestUpdateRollsBack(t *testing.T) {
 }
 
 func TestUpdateRollsBackOnPanic(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	seed(t, s, "PROJ", 0)
 	func() {
@@ -226,6 +231,7 @@ func TestUpdateRollsBackOnPanic(t *testing.T) {
 }
 
 func TestDataFolderHoldsOnlyTheDatabaseFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := openAt(t, filepath.Join(dir, "board.db"))
 	seed(t, s, "PROJ", 3)

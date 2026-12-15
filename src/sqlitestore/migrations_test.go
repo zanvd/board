@@ -52,6 +52,7 @@ func schema(t *testing.T, s *Store) []string {
 }
 
 func TestFirstOpenCreatesLatestSchema(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := openAt(t, path)
 	if v := userVersion(t, s); v != len(migrations) {
@@ -80,6 +81,7 @@ func TestFirstOpenCreatesLatestSchema(t *testing.T) {
 }
 
 func TestOlderDatabaseMigrates(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := openSteps(t, path, migrations[:1])
 	seed(t, s, "PROJ", 2)
@@ -134,6 +136,7 @@ ALTER TABLE tasks_new RENAME TO tasks;
 }
 
 func TestNewerDatabaseIsRefused(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := openSteps(t, path, slices.Concat(migrations, []string{`CREATE TABLE later (x)`}))
 	s.Close()
@@ -150,6 +153,7 @@ func TestNewerDatabaseIsRefused(t *testing.T) {
 }
 
 func TestFailingStepChangesNothing(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := openAt(t, path)
 	seed(t, s, "PROJ", 1)
@@ -176,6 +180,7 @@ func TestFailingStepChangesNothing(t *testing.T) {
 }
 
 func TestStepBreakingForeignKeysFails(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := openAt(t, path)
 	seed(t, s, "PROJ", 1)
@@ -193,6 +198,7 @@ func TestStepBreakingForeignKeysFails(t *testing.T) {
 }
 
 func TestConcurrentOpenMigratesOnce(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	errs := make(chan error, 4)
 	stores := make(chan *Store, 4)

@@ -10,6 +10,7 @@ import (
 )
 
 func TestConcurrentCreateTask(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	a, b := openAt(t, path), openAt(t, path)
 	svcA := tracker.NewService(a, tracker.SystemClock{})

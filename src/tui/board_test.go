@@ -92,6 +92,7 @@ func (f *fixture) drag(t *testing.T, fromZone, toZone string) {
 }
 
 func TestBoardShowsColumnsAndCards(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo, inProgress, done)
 	v := f.view()
 	for _, want := range []string{"To Do 2", "In Progress 1", "In Review 0", "Done 1", "PROJ-1", "Summary 1", "PROJ-4", "No tasks"} {
@@ -110,6 +111,7 @@ func TestBoardShowsColumnsAndCards(t *testing.T) {
 }
 
 func TestBoardTooSmall(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo)
 	f.send(tea.WindowSizeMsg{Width: 59, Height: 30})
 	if v := f.view(); !strings.Contains(v, "Terminal too small") || strings.Contains(v, "PROJ-1") {
@@ -131,6 +133,7 @@ func TestBoardTooSmall(t *testing.T) {
 }
 
 func TestBoardCardWrapsSummaryToTwoLines(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "PROJ")
 	long := "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa"
 	if _, err := f.svc.CreateTask("PROJ", tracker.NewTask{Summary: long, Status: todo}); err != nil {
@@ -144,6 +147,7 @@ func TestBoardCardWrapsSummaryToTwoLines(t *testing.T) {
 }
 
 func TestWrapText(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		s    string
 		w, n int
@@ -169,6 +173,7 @@ func TestWrapText(t *testing.T) {
 }
 
 func TestBoardNavigation(t *testing.T) {
+	t.Parallel()
 	// To Do: 1, 2, 3 · In Progress: (empty) · In Review: 4 · Done: 5, 6
 	f := newBoardFixture(t, todo, todo, todo, inReview, done, done)
 	steps := []struct {
@@ -200,6 +205,7 @@ func TestBoardNavigation(t *testing.T) {
 }
 
 func TestBoardShiftRightMovesCardToEndOfNextColumn(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo, inProgress, inProgress)
 	f.send(keyShiftRight) // PROJ-1
 	if got, want := f.columns(t), "todo:PROJ-2 in_progress:PROJ-3,PROJ-4,PROJ-1 in_review: done:"; got != want {
@@ -240,6 +246,7 @@ func TestBoardShiftRightMovesCardToEndOfNextColumn(t *testing.T) {
 }
 
 func TestBoardReorder(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo, todo)
 	f.send(keyShiftUp) // PROJ-1 is at the top already
 	if got, want := f.columns(t), "todo:PROJ-1,PROJ-2,PROJ-3 in_progress: in_review: done:"; got != want {
@@ -270,6 +277,7 @@ func TestBoardReorder(t *testing.T) {
 }
 
 func TestBoardDrop(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		msg  tea.Msg
@@ -310,6 +318,7 @@ func TestBoardDrop(t *testing.T) {
 }
 
 func TestBoardDropOnItselfIsAClick(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo)
 	f.send(cardDroppedMsg{id: "PROJ-2", before: "PROJ-2"})
 	if f.sel() != "PROJ-2" || len(f.m.stack) != 2 {
@@ -325,6 +334,7 @@ func TestBoardDropOnItselfIsAClick(t *testing.T) {
 }
 
 func TestBoardMouseDragAndDrop(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo, inProgress)
 	f.drag(t, cardZone("PROJ-1"), cardZone("PROJ-3"))
 	if got, want := f.columns(t), "todo:PROJ-2 in_progress:PROJ-1,PROJ-3 in_review: done:"; got != want {
@@ -360,6 +370,7 @@ func TestBoardMouseDragAndDrop(t *testing.T) {
 }
 
 func TestBoardClickSelectsThenOpens(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, inProgress)
 	f.drag(t, cardZone("PROJ-2"), cardZone("PROJ-2"))
 	if f.sel() != "PROJ-2" || len(f.m.stack) != 2 {
@@ -375,6 +386,7 @@ func TestBoardClickSelectsThenOpens(t *testing.T) {
 }
 
 func TestBoardOpenWithEnter(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo)
 	f.send(keyRune('j'))
 	f.send(keyEnter)
@@ -398,6 +410,7 @@ func TestBoardOpenWithEnter(t *testing.T) {
 }
 
 func TestBoardOpenTaskDeletedElsewhere(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo)
 	if err := f.svc.DeleteTask("PROJ-1"); err != nil {
 		t.Fatal(err)
@@ -415,6 +428,7 @@ func TestBoardOpenTaskDeletedElsewhere(t *testing.T) {
 }
 
 func TestBoardNewTask(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo)
 	f.send(keyRune('l')) // In Progress
 	f.send(keyRune('n'))
@@ -447,6 +461,7 @@ func TestBoardNewTask(t *testing.T) {
 }
 
 func TestBoardNewTaskWithPlusButton(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t)
 	x, y := zonePos(t, f.m, addZone(done))
 	f.send(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
@@ -464,6 +479,7 @@ func TestBoardNewTaskWithPlusButton(t *testing.T) {
 }
 
 func TestBoardNewTaskProjectGoneElsewhere(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t)
 	f.send(keyRune('n'))
 	if err := f.svc.DeleteProject("PROJ"); err != nil {
@@ -477,6 +493,7 @@ func TestBoardNewTaskProjectGoneElsewhere(t *testing.T) {
 }
 
 func TestBoardDeleteAsks(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo, todo)
 	f.send(keyRune('j')) // PROJ-2
 	f.send(keyRune('d'))
@@ -518,6 +535,7 @@ func TestBoardDeleteAsks(t *testing.T) {
 }
 
 func TestBoardReloadKeepsSelection(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo, todo)
 	f.send(keyRune('j')) // PROJ-2
 
@@ -569,6 +587,7 @@ func TestBoardReloadKeepsSelection(t *testing.T) {
 }
 
 func TestBoardProjectDeletedElsewhereGoesBack(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo)
 	f.send(keyEnter) // the task, on top of the board
 	if err := f.svc.DeleteProject("PROJ"); err != nil {
@@ -584,6 +603,7 @@ func TestBoardProjectDeletedElsewhereGoesBack(t *testing.T) {
 }
 
 func TestBoardMoveOfTaskDeletedElsewhere(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo)
 	if err := f.svc.DeleteTask("PROJ-1"); err != nil {
 		t.Fatal(err)
@@ -598,6 +618,7 @@ func TestBoardMoveOfTaskDeletedElsewhere(t *testing.T) {
 }
 
 func TestBoardOpenProjectDeletedElsewhere(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "AA", "BB")
 	if err := f.svc.DeleteProject("AA"); err != nil {
 		t.Fatal(err)
@@ -636,6 +657,7 @@ func cardShown(v, id string) bool {
 }
 
 func TestBoardColumnScrollsToSelection(t *testing.T) {
+	t.Parallel()
 	f := tallBoard(t, 10)
 	vis := f.board().visible
 	if v := f.view(); !cardShown(v, "PROJ-1") || cardShown(v, "PROJ-10") || !strings.Contains(v, fmt.Sprintf("▼ %d", 10-vis)) {
@@ -651,6 +673,7 @@ func TestBoardColumnScrollsToSelection(t *testing.T) {
 }
 
 func TestBoardColumnScrollsBackUp(t *testing.T) {
+	t.Parallel()
 	f := tallBoard(t, 10)
 	for range 9 {
 		f.send(keyRune('j'))
@@ -665,6 +688,7 @@ func TestBoardColumnScrollsBackUp(t *testing.T) {
 }
 
 func TestBoardReloadAfterWheelShowsSelectionInNewColumn(t *testing.T) {
+	t.Parallel()
 	sts := make([]tracker.Status, 0, 20)
 	for range 10 {
 		sts = append(sts, todo)
@@ -691,6 +715,7 @@ func TestBoardReloadAfterWheelShowsSelectionInNewColumn(t *testing.T) {
 }
 
 func TestBoardStalePressDoesNotMoveCard(t *testing.T) {
+	t.Parallel()
 	// The release of a press can go elsewhere: here to the task view, opened while the button was down.
 	f := newBoardFixture(t, todo, todo)
 	x, y := zonePos(t, f.m, cardZone("PROJ-1"))
@@ -723,6 +748,7 @@ func TestBoardStalePressDoesNotMoveCard(t *testing.T) {
 }
 
 func TestBoardRightClickOnCardDoesNothing(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo)
 	x, y := zonePos(t, f.m, cardZone("PROJ-2"))
 	tx, ty := zonePos(t, f.m, columnZone(done))
@@ -741,6 +767,7 @@ func TestBoardRightClickOnCardDoesNothing(t *testing.T) {
 }
 
 func TestBoardMouseDropInSameColumn(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo, todo, todo)
 	f.drag(t, cardZone("PROJ-3"), cardZone("PROJ-1"))
 	if got, want := f.columns(t), "todo:PROJ-3,PROJ-1,PROJ-2 in_progress: in_review: done:"; got != want {
@@ -753,6 +780,7 @@ func TestBoardMouseDropInSameColumn(t *testing.T) {
 }
 
 func TestBoardWheelScrollsWithoutMovingSelection(t *testing.T) {
+	t.Parallel()
 	f := tallBoard(t, 10)
 	x, y := zonePos(t, f.m, columnZone(todo))
 	for range 20 {
@@ -790,6 +818,7 @@ func TestBoardWheelScrollsWithoutMovingSelection(t *testing.T) {
 }
 
 func TestBoardHelpListsItsKeys(t *testing.T) {
+	t.Parallel()
 	f := newBoardFixture(t, todo)
 	f.send(tea.WindowSizeMsg{Width: 200, Height: 40})
 	f.send(keyRune('?'))

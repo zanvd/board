@@ -11,6 +11,7 @@ import (
 )
 
 func TestInvalidRowsNameTheRow(t *testing.T) {
+	t.Parallel()
 	const ts = "2026-11-26T09:00:00Z"
 	tests := []struct {
 		name    string
@@ -129,6 +130,7 @@ func TestInvalidRowsNameTheRow(t *testing.T) {
 }
 
 func TestParentCycleByHandIsReported(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	seed(t, s, "PROJ", 3)
 	exec(t, s, `INSERT INTO links VALUES ('PROJ-1', 'parent', 'PROJ-2'), ('PROJ-2', 'parent', 'PROJ-1')`)
@@ -142,6 +144,7 @@ func TestParentCycleByHandIsReported(t *testing.T) {
 }
 
 func TestCreateTaskWithLinksSatisfiesForeignKeys(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	seed(t, s, "PROJ", 2)
 	exec(t, s, `UPDATE tasks SET rank = rank + 3`) // gaps, so the neighbours are saved too
@@ -174,12 +177,14 @@ func TestCreateTaskWithLinksSatisfiesForeignKeys(t *testing.T) {
 }
 
 func TestLoadProjectsEmpty(t *testing.T) {
+	t.Parallel()
 	if got := loadProjects(t, newStore(t)); got == nil || len(got) != 0 {
 		t.Errorf("LoadProjects = %#v, want an empty slice", got)
 	}
 }
 
 func TestLoadReadsRows(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	exec(t, s, `INSERT INTO projects VALUES ('ZED', 'Last', 1), ('PROJ', 'Project', 4), ('OTHER', 'Other', 3)`)
 	exec(t, s, `INSERT INTO tasks VALUES

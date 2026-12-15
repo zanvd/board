@@ -24,6 +24,7 @@ import (
 )
 
 func TestCheckAddr(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		addr string
 		ok   bool
@@ -69,6 +70,7 @@ func TestCheckAddr(t *testing.T) {
 }
 
 func TestCheckBound(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		addr net.Addr
@@ -296,6 +298,7 @@ func nextBlock(t *testing.T, blocks <-chan string, within time.Duration) string 
 }
 
 func TestServeEndToEnd(t *testing.T) {
+	t.Parallel()
 	store, path := openTestStore(t)
 	r := startServe(t, store, path, 5*time.Second)
 
@@ -373,6 +376,7 @@ func TestServeEndToEnd(t *testing.T) {
 }
 
 func TestServeIsNotHeldUpByAConnectionWithoutARequest(t *testing.T) {
+	t.Parallel()
 	store, path := openTestStore(t)
 	r := startServe(t, store, path, 5*time.Second)
 	// Like a browser's spare connection: open, but nothing sent. Shutdown on its own would wait for it until it's
@@ -382,8 +386,14 @@ func TestServeIsNotHeldUpByAConnectionWithoutARequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	// Let the server accept it.
-	time.Sleep(100 * time.Millisecond)
+	// Wait until the server has accepted it. The server accepts connections one at a time, in order, and tracks
+	// each before taking the next, so once a request on a later connection is answered, this one is tracked.
+	// (This test has made no request before, so http.Get dials a new connection.)
+	resp, err := http.Get(r.base + "/projects")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
 
 	if err := r.stop(t, time.Second); err != nil {
 		t.Errorf("serve = %v, want nil", err)
@@ -397,6 +407,7 @@ func TestServeIsNotHeldUpByAConnectionWithoutARequest(t *testing.T) {
 // TestSecondSignalKillsTheProcess runs itself in a child process, which stands for a shutdown that hangs after
 // the first signal.
 func TestSecondSignalKillsTheProcess(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("BOARD_TEST_SIGNAL_CHILD") == "1" {
 		ctx, stop := shutdownSignals()
 		defer stop()
@@ -464,9 +475,11 @@ func TestSecondSignalKillsTheProcess(t *testing.T) {
 }
 
 func TestServeGivesUpOnAHandlerThatDoesNotReturn(t *testing.T) {
+	t.Parallel()
 	store, path := openTestStore(t)
 	const limit = 100 * time.Millisecond
-	r := startServe(t, store, path, limit)
+	updating := make(chan struct{}, 1)
+	r := startServe(t, signallingUpdate{Store: store, calls: updating}, path, limit)
 
 	// Another process holds the write lock, so the handler below waits in SQLite's busy timeout (5s), far beyond
 	// both limits.
@@ -496,7 +509,11 @@ func TestServeGivesUpOnAHandlerThatDoesNotReturn(t *testing.T) {
 			resp.Body.Close()
 		}
 	}()
-	time.Sleep(300 * time.Millisecond) // let the request reach the store
+	select {
+	case <-updating: // the request reached the store
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request didn't reach the store")
+	}
 
 	err = r.stop(t, 2*time.Second)
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -519,6 +536,21 @@ func TestServeGivesUpOnAHandlerThatDoesNotReturn(t *testing.T) {
 	}
 }
 
+// signallingUpdate is a store that signals on calls when Update is called, before it runs. A signal the test
+// hasn't read yet absorbs the next ones, so Update never blocks on the test.
+type signallingUpdate struct {
+	*sqlitestore.Store
+	calls chan struct{} // buffered, of 1
+}
+
+func (s signallingUpdate) Update(fn func(tracker.Tx) error) error {
+	select {
+	case s.calls <- struct{}{}:
+	default:
+	}
+	return s.Store.Update(fn)
+}
+
 // stoppingWatch is a store whose Watch the test stops by closing ch.
 type stoppingWatch struct {
 	*sqlitestore.Store
@@ -528,6 +560,7 @@ type stoppingWatch struct {
 func (s stoppingWatch) Watch(context.Context) (<-chan struct{}, error) { return s.ch, nil }
 
 func TestServeShutsDownWhenWatchStops(t *testing.T) {
+	t.Parallel()
 	store, path := openTestStore(t)
 	ch := make(chan struct{})
 	r := startServe(t, stoppingWatch{Store: store, ch: ch}, path, 5*time.Second)
@@ -551,6 +584,7 @@ func TestServeShutsDownWhenWatchStops(t *testing.T) {
 }
 
 func TestServeClosesTheStoreWhenListenFails(t *testing.T) {
+	t.Parallel()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

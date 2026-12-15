@@ -31,6 +31,7 @@ func (r *recorder) attach(d *dialog) *dialog {
 }
 
 func TestDialogTabMovesBetweenFieldsAndButtons(t *testing.T) {
+	t.Parallel()
 	e := testEnv(t)
 	d := newDialog(e, "Form", lineField("A", ""), textField("B", ""), choiceField("C", []string{"x", "y"}, 0))
 	// Tab stops: A, B, C, [OK], [Cancel].
@@ -68,6 +69,7 @@ func TestDialogTabMovesBetweenFieldsAndButtons(t *testing.T) {
 }
 
 func TestDialogEnterSubmitsFromSingleLineField(t *testing.T) {
+	t.Parallel()
 	var r recorder
 	d := r.attach(newDialog(testEnv(t), "Name", lineField("Name", "")))
 	typeText(d, "Ada")
@@ -81,6 +83,7 @@ func TestDialogEnterSubmitsFromSingleLineField(t *testing.T) {
 }
 
 func TestDialogEnterInMultiLineFieldInsertsNewline(t *testing.T) {
+	t.Parallel()
 	var r recorder
 	d := r.attach(newDialog(testEnv(t), "Comment", textField("Body", "")))
 	typeText(d, "a")
@@ -100,6 +103,7 @@ func TestDialogEnterInMultiLineFieldInsertsNewline(t *testing.T) {
 }
 
 func TestDialogCtrlSSubmitsFromAnyFocus(t *testing.T) {
+	t.Parallel()
 	var r recorder
 	d := r.attach(newDialog(testEnv(t), "Form", lineField("A", "x"), choiceField("C", []string{"p", "q"}, 1)))
 	d.Update(keyTab)
@@ -115,6 +119,7 @@ func TestDialogCtrlSSubmitsFromAnyFocus(t *testing.T) {
 }
 
 func TestDialogInlineValidation(t *testing.T) {
+	t.Parallel()
 	var r recorder
 	errEmpty := errors.New("name must not be empty")
 	d := r.attach(newDialog(testEnv(t), "Form",
@@ -166,6 +171,7 @@ func conflictDialog(e *env) *dialog {
 }
 
 func TestDialogCustomButtons(t *testing.T) {
+	t.Parallel()
 	t.Run("click", func(t *testing.T) {
 		var r recorder
 		d := r.attach(conflictDialog(testEnv(t)))
@@ -213,6 +219,7 @@ func TestDialogCustomButtons(t *testing.T) {
 }
 
 func TestDialogMouseClickPressesButton(t *testing.T) {
+	t.Parallel()
 	m := newTestModel(t, Deps{})
 	var r recorder
 	d := r.attach(conflictDialog(m.env))
@@ -229,6 +236,7 @@ func TestDialogMouseClickPressesButton(t *testing.T) {
 }
 
 func TestDialogChoiceField(t *testing.T) {
+	t.Parallel()
 	var r recorder
 	d := r.attach(newDialog(testEnv(t), "Link", choiceField("Kind", []string{"parent", "child", "blocks"}, 0)))
 	d.Update(keyRight)
@@ -252,6 +260,7 @@ func TestDialogChoiceField(t *testing.T) {
 }
 
 func TestDialogChoiceIgnoresLetters(t *testing.T) {
+	t.Parallel()
 	d := newDialog(testEnv(t), "Link", choiceField("Kind", []string{"parent", "child"}, 0))
 	d.Update(keyRune('l'))
 	if got := d.fields[0].value(); got != "parent" {
@@ -260,6 +269,7 @@ func TestDialogChoiceIgnoresLetters(t *testing.T) {
 }
 
 func TestDialogMultiLineFieldHasNoLineLimit(t *testing.T) {
+	t.Parallel()
 	var r recorder
 	d := r.attach(newDialog(testEnv(t), "Comment", textField("Body", "")))
 	for range 110 {
@@ -276,6 +286,7 @@ func TestDialogMultiLineFieldHasNoLineLimit(t *testing.T) {
 }
 
 func TestDialogFieldClickFocuses(t *testing.T) {
+	t.Parallel()
 	d := newDialog(testEnv(t), "Form", lineField("A", ""), lineField("B", ""))
 	d.Update(dialogFieldMsg{field: 1})
 	if d.focus != 1 {
@@ -284,6 +295,7 @@ func TestDialogFieldClickFocuses(t *testing.T) {
 }
 
 func TestDialogUppercasedField(t *testing.T) {
+	t.Parallel()
 	d := newDialog(testEnv(t), "Project", lineField("Key", "").uppercased())
 	typeText(d, "ab1")
 	if got := d.fields[0].value(); got != "AB1" {
@@ -292,6 +304,7 @@ func TestDialogUppercasedField(t *testing.T) {
 }
 
 func TestConfirmDialog(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		key      tea.KeyPressMsg
 		wantDone bool
@@ -318,6 +331,7 @@ func TestConfirmDialog(t *testing.T) {
 }
 
 func TestDialogKeysHelp(t *testing.T) {
+	t.Parallel()
 	e := testEnv(t)
 	has := func(k keyHelp, help string) bool {
 		for _, b := range k.short {
@@ -348,6 +362,7 @@ func TestDialogKeysHelp(t *testing.T) {
 }
 
 func TestSetInputWidthKeepsTextInsideTheField(t *testing.T) {
+	t.Parallel()
 	in := textinput.New()
 	in.Prompt = "> "
 	in.SetValue("BEGIN " + strings.Repeat("x", 60) + " END")

@@ -36,6 +36,7 @@ func (f *fixture) loadSettings(t *testing.T) config.Settings {
 var keySpace = tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
 
 func TestSettingsShowsVersionAndDatabase(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.openSettings(t)
 	v := f.view()
@@ -47,6 +48,7 @@ func TestSettingsShowsVersionAndDatabase(t *testing.T) {
 }
 
 func TestSettingsShowsStoredValue(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.settings[startupKey] = "false"
 	f.openSettings(t)
@@ -56,6 +58,7 @@ func TestSettingsShowsStoredValue(t *testing.T) {
 }
 
 func TestSettingsInvalidStoredValueKeepsScreenClosed(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.settings[startupKey] = "maybe"
 	f.send(keyRune('s'))
@@ -68,6 +71,7 @@ func TestSettingsInvalidStoredValueKeepsScreenClosed(t *testing.T) {
 }
 
 func TestSettingsToggleStartupCheckSavesIt(t *testing.T) {
+	t.Parallel()
 	for name, press := range map[string]tea.KeyPressMsg{"enter": keyEnter, "space": keySpace} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
@@ -98,6 +102,7 @@ type failingSettings struct{ mapSettings }
 func (failingSettings) SetSetting(string, string) error { return errors.New("disk full") }
 
 func TestSettingsToggleSaveFailureKeepsValue(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.m.env.deps.Settings = failingSettings{f.settings}
 	s := f.openSettings(t)
@@ -111,6 +116,7 @@ func TestSettingsToggleSaveFailureKeepsValue(t *testing.T) {
 }
 
 func TestSettingsCursorMovesBetweenActiveRows(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	s := f.openSettings(t)
 	steps := []struct {
@@ -131,6 +137,7 @@ func TestSettingsCursorMovesBetweenActiveRows(t *testing.T) {
 }
 
 func TestSettingsCheckNowOutcomes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		res     update.Result
@@ -205,6 +212,7 @@ func TestSettingsCheckNowOutcomes(t *testing.T) {
 }
 
 func TestSettingsCheckNowReplacesEarlierResult(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.checker.err = errors.New("offline")
 	f.openSettings(t)
@@ -228,6 +236,7 @@ func TestSettingsCheckNowReplacesEarlierResult(t *testing.T) {
 }
 
 func TestSettingsCheckNowWithoutChecker(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.m.env.deps.Checker = nil
 	s := f.openSettings(t)
@@ -239,6 +248,7 @@ func TestSettingsCheckNowWithoutChecker(t *testing.T) {
 }
 
 func TestSettingsMouse(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	s := f.openSettings(t)
 
@@ -263,6 +273,7 @@ func TestSettingsMouse(t *testing.T) {
 }
 
 func TestSettingsReloadShowsChangeFromAnotherWindow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	s := f.openSettings(t)
 	f.send(keyRune('j'))
@@ -278,6 +289,7 @@ func TestSettingsReloadShowsChangeFromAnotherWindow(t *testing.T) {
 }
 
 func TestSettingsHelpListsItsKeys(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.send(tea.WindowSizeMsg{Width: 200, Height: 40})
 	s := f.openSettings(t)
