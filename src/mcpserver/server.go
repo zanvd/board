@@ -39,7 +39,15 @@ func New(d Deps) *Server {
 		&mcp.Implementation{Name: name, Version: d.Version},
 		&mcp.ServerOptions{Instructions: instructions()},
 	)
-	return &Server{deps: d, mcp: srv}
+	s := &Server{deps: d, mcp: srv}
+	s.addInfoTools()
+	s.addProjectTools()
+	s.addTaskTools()
+	s.addMoveDeleteTools()
+	s.addLinkTools()
+	s.addCommentTools()
+	s.addSettingsTools()
+	return s
 }
 
 // Run serves one client over t until the client disconnects or ctx ends, and returns nil on a normal stop.

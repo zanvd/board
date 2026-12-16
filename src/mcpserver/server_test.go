@@ -42,36 +42,85 @@ func (s *fakeSettings) SetSetting(key, value string) error {
 
 var _ config.Store = (*fakeSettings)(nil)
 
-type fakeChecker struct{}
+// fakeChecker answers every update check with what answer last set: at first a result with nothing newer.
+type fakeChecker struct {
+	mu     sync.Mutex
+	result update.Result
+	err    error
+}
 
-func (fakeChecker) Check(context.Context) (update.Result, error) { return update.Result{}, nil }
+func (c *fakeChecker) Check(context.Context) (update.Result, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.result, c.err
+}
 
-func newServer(store tracker.Store) *Server {
-	return New(Deps{
-		Service:  tracker.NewService(store, trackertest.NewClock(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))),
+// answer sets what every later check returns, such as update.ErrNotConfigured or a failure as err.
+func (c *fakeChecker) answer(result update.Result, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.result, c.err = result, err
+}
+
+// testClockStart is the time a test server's clock reads until the test moves it.
+var testClockStart = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+func testDeps(store tracker.Store, clock tracker.Clock) Deps {
+	return Deps{
+		Service:  tracker.NewService(store, clock),
 		Settings: &fakeSettings{},
-		Checker:  fakeChecker{},
+		Checker:  &fakeChecker{},
 		Author:   "claude",
 		Version:  "v1.2.3",
 		DBPath:   "/data/board.db",
-	})
+	}
 }
 
-// running is a server running in the background on one end of an in-memory transport.
-type running struct {
+// newServer is a test server on store, for a test that needs a store of its own. Tool tests use newTestServer.
+func newServer(store tracker.Store) *Server {
+	return New(testDeps(store, trackertest.NewClock(testClockStart)))
+}
+
+// testServer is a server on the in-memory store, with what it was built from in the test's reach: store, to
+// set up data (see seedProject) or make a call fail (FailOn); clock, to move time on, such as before a write
+// that should make an earlier updated_at stale; settings, to store a value directly; checker, to set what the
+// update check answers.
+type testServer struct {
+	*Server
+	store    *trackertest.Store
+	clock    *trackertest.Clock
+	settings *fakeSettings
+	checker  *fakeChecker
+}
+
+// newTestServer is a test server on an empty store. Each edit changes the dependencies before New, such as
+// the default comment author. An edit that replaces Settings or Checker leaves that field of the test server unused.
+func newTestServer(edits ...func(*Deps)) *testServer {
+	store, clock := trackertest.NewStore(), trackertest.NewClock(testClockStart)
+	d := testDeps(store, clock)
+	ts := &testServer{store: store, clock: clock, settings: d.Settings.(*fakeSettings), checker: d.Checker.(*fakeChecker)}
+	for _, edit := range edits {
+		edit(&d)
+	}
+	ts.Server = New(d)
+	return ts
+}
+
+// runningServer is a server running in the background on one end of an in-memory transport.
+type runningServer struct {
 	cancel context.CancelFunc
 	done   chan error // gets Run's result
 }
 
-func start(srv *Server) (*running, mcp.Transport) {
+func startInMemory(srv *Server) (*runningServer, mcp.Transport) {
 	st, ct := mcp.NewInMemoryTransports()
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &running{cancel: cancel, done: make(chan error, 1)}
+	r := &runningServer{cancel: cancel, done: make(chan error, 1)}
 	go func() { r.done <- srv.Run(ctx, st) }()
 	return r, ct
 }
 
-func connect(t *testing.T, ct mcp.Transport) *mcp.ClientSession {
+func connectClient(t *testing.T, ct mcp.Transport) *mcp.ClientSession {
 	t.Helper()
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "v0"}, nil)
 	cs, err := client.Connect(context.Background(), ct, nil)
@@ -83,9 +132,9 @@ func connect(t *testing.T, ct mcp.Transport) *mcp.ClientSession {
 
 func TestClientReceivesNameVersionAndInstructions(t *testing.T) {
 	t.Parallel()
-	r, ct := start(newServer(trackertest.NewStore()))
+	r, ct := startInMemory(newServer(trackertest.NewStore()))
 	defer r.cancel()
-	cs := connect(t, ct)
+	cs := connectClient(t, ct)
 
 	init := cs.InitializeResult()
 	if init.ServerInfo.Name != "board" || init.ServerInfo.Version != "v1.2.3" {
@@ -111,8 +160,8 @@ func TestClientReceivesNameVersionAndInstructions(t *testing.T) {
 
 func TestRunReturnsNilWhenCancelled(t *testing.T) {
 	t.Parallel()
-	r, ct := start(newServer(trackertest.NewStore()))
-	cs := connect(t, ct)
+	r, ct := startInMemory(newServer(trackertest.NewStore()))
+	cs := connectClient(t, ct)
 	defer cs.Close()
 	r.cancel()
 	select {
@@ -260,7 +309,7 @@ func TestStoreIsNotClosedUnderARunningToolCall(t *testing.T) {
 					exit()
 					done <- err
 				}()
-				cs := connect(t, hangup)
+				cs := connectClient(t, hangup)
 				defer cs.Close()
 				// Let the call finish even if the test fails early, so no goroutine is left blocked.
 				unblock := sync.OnceFunc(func() { close(release) })
