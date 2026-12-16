@@ -43,7 +43,6 @@ func New(d Deps) *Server {
 	s.addInfoTools()
 	s.addProjectTools()
 	s.addTaskTools()
-	s.addMoveDeleteTools()
 	s.addLinkTools()
 	s.addCommentTools()
 	s.addSettingsTools()
