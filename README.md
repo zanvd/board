@@ -23,8 +23,8 @@ The update check reports a newer GitHub release of `REPO` (default `zanvd/board`
 ## Using it
 
 The app opens on the list of projects. From there, open a project's board, and open a card to edit the task.
-`esc` goes back. Outside text fields, `?` shows the keys for the current screen and `s` opens Settings. The mouse works too:
-click to select, click again to open, and drag cards between columns.
+`esc` goes back. Outside text fields, `?` shows the keys for the current screen and `s` opens Settings.
+The mouse works too: click to select, click again to open, and drag cards between columns.
 
 Several terminals can run board on the same database at once. Each picks up the others' changes, and saving a task
 that someone changed in the meantime asks whether to overwrite it, reload it or keep your draft.
@@ -65,3 +65,28 @@ Errors come back as
 
 `GET /api/v1/events` is a Server-Sent Events stream that sends `changed` whenever the data changes, from the API or
 from any TUI.
+
+## MCP server
+
+`board mcp` is an MCP server that lets AI agents read and change the board.
+It speaks MCP over stdin and stdout, so the client starts it and nothing listens on the network.
+It opens the database itself, so `board serve` needn't be running.
+It runs alongside any number of TUIs and `board serve`, on the same database.
+
+### Registering it
+
+Build the binary and register the `mcp` command.
+`path` to the binary should be absolute.
+This example is for Claude Code.
+
+```
+make build
+claude mcp add --scope user board -- <path>/bin/board mcp
+```
+
+Comments that don't set an author are signed `agent`.
+You can change this default with the `-author <name>` flag.
+
+```
+claude mcp add --scope user board -- <path>/bin/board mcp -author "Rick Astley"
+```

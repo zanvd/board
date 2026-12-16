@@ -48,7 +48,7 @@ func runMCP(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 func parseMCPArgs(args []string, stderr io.Writer) (author string, code int, ok bool) {
 	fs := flag.NewFlagSet("board mcp", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&author, "author", "claude", "the default comment author `name`")
+	fs.StringVar(&author, "author", "agent", "the default comment author `name`")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return "", 0, false
