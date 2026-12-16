@@ -53,6 +53,9 @@ func run(args []string, stdout, stderr io.Writer, ui func(tui.Deps) error) int {
 	if len(rest) > 0 && rest[0] == "serve" {
 		return runServe(rest[1:], stdout, stderr)
 	}
+	if len(rest) > 0 && rest[0] == "mcp" {
+		return runMCP(rest[1:], os.Stdin, stdout, stderr)
+	}
 	if len(rest) > 0 {
 		fmt.Fprintf(stderr, "board: unknown command %q\n", rest[0])
 		return 2

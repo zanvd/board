@@ -9,11 +9,11 @@
 
 ## Hard rules
 - All Go code lives under `src/`. Module is `board`; `go.mod` is in `src/`.
-- Dependency direction is `tui → tracker ← sqlitestore`, and `httpapi → tracker`.
+- Dependency direction is `tui → tracker ← sqlitestore`, `httpapi → tracker` and `mcpserver → tracker` (`httpapi` and `mcpserver` also use `config` and `update`).
   - `tracker` imports no other package from this module. It knows nothing about SQL, files, the terminal or HTTP.
   - `main` (`src/cmd/board`) is the only place that wires packages together.
   - Another UI must be able to use `tracker.Service` exactly as the TUI and `httpapi` do. Keep business logic out of `tui` and `httpapi`.
-- Use only the libraries (Bubble Tea v2 / Bubbles v2 / Lip Gloss v2 under `charm.land/...`, bubblezone v2, `modernc.org/sqlite`, `x/mod/semver`) plus the standard library. The HTTP API uses the standard library only. Don't use the old `github.com/charmbracelet/...` v1 import paths.
+- Use only the libraries (Bubble Tea v2 / Bubbles v2 / Lip Gloss v2 under `charm.land/...`, bubblezone v2, `modernc.org/sqlite`, `x/mod/semver`, the MCP Go SDK `github.com/modelcontextprotocol/go-sdk`) plus the standard library. The HTTP API uses the standard library only. Don't use the old `github.com/charmbracelet/...` v1 import paths.
 - Types in `tracker` carry no struct tags (no JSON tags; `httpapi` has its own JSON types).
 - `Service` caches nothing. Every change is one short `Store.Update` transaction. Never keep a transaction open while waiting on the user.
 - Changes apply fully or not at all. Invalid stored data is an error that names the table and row. Never skip data silently.
