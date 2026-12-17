@@ -46,6 +46,9 @@ func addLinkDescription() string {
 }
 
 func (s *Server) addLink(_ context.Context, in linkToolInput) (string, error) {
+	if err := checkTaskID(in.ID); err != nil {
+		return "", err
+	}
 	if err := s.deps.Service.AddLink(in.ID, in.Kind, in.TaskID); err != nil {
 		return "", err
 	}
@@ -53,6 +56,12 @@ func (s *Server) addLink(_ context.Context, in linkToolInput) (string, error) {
 }
 
 func (s *Server) removeLink(_ context.Context, in linkToolInput) (string, error) {
+	if err := checkTaskID(in.ID); err != nil {
+		return "", err
+	}
+	if err := checkTaskID(in.TaskID); err != nil {
+		return "", err
+	}
 	if err := s.deps.Service.RemoveLink(in.ID, in.Kind, in.TaskID); err != nil {
 		return "", err
 	}

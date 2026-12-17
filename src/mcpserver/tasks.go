@@ -95,6 +95,9 @@ type moveTaskInput struct {
 }
 
 func (s *Server) getTask(_ context.Context, in taskIDInput) (taskJSON, error) {
+	if err := checkTaskID(in.ID); err != nil {
+		return taskJSON{}, err
+	}
 	d, err := s.deps.Service.Task(in.ID)
 	if err != nil {
 		return taskJSON{}, err
@@ -103,6 +106,9 @@ func (s *Server) getTask(_ context.Context, in taskIDInput) (taskJSON, error) {
 }
 
 func (s *Server) createTask(_ context.Context, in createTaskInput) (taskJSON, error) {
+	if err := checkKey(in.ProjectKey); err != nil {
+		return taskJSON{}, err
+	}
 	nt := tracker.NewTask{Summary: in.Summary, Status: tracker.StatusTodo}
 	if in.Description != nil {
 		nt.Description = *in.Description
@@ -121,6 +127,9 @@ func (s *Server) createTask(_ context.Context, in createTaskInput) (taskJSON, er
 }
 
 func (s *Server) updateTask(_ context.Context, in updateTaskInput) (taskJSON, error) {
+	if err := checkTaskID(in.ID); err != nil {
+		return taskJSON{}, err
+	}
 	base, err := time.Parse(time.RFC3339Nano, in.BaseUpdatedAt)
 	if err != nil {
 		return taskJSON{}, fmt.Errorf("base_updated_at %q is not an RFC 3339 timestamp: %w", in.BaseUpdatedAt, tracker.ErrInvalid)
@@ -138,6 +147,9 @@ func (s *Server) updateTask(_ context.Context, in updateTaskInput) (taskJSON, er
 }
 
 func (s *Server) moveTask(_ context.Context, in moveTaskInput) (string, error) {
+	if err := checkTaskID(in.ID); err != nil {
+		return "", err
+	}
 	// MoveTask clamps the position, so the largest int puts the task at the end of the column.
 	pos := math.MaxInt
 	if in.Position != nil {
@@ -158,6 +170,9 @@ func (s *Server) moveTask(_ context.Context, in moveTaskInput) (string, error) {
 }
 
 func (s *Server) deleteTask(_ context.Context, in taskIDInput) (string, error) {
+	if err := checkTaskID(in.ID); err != nil {
+		return "", err
+	}
 	if err := s.deps.Service.DeleteTask(in.ID); err != nil {
 		return "", err
 	}

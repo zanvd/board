@@ -67,6 +67,9 @@ func (s *Server) listProjects(context.Context, struct{}) (projectListJSON, error
 }
 
 func (s *Server) getProject(_ context.Context, in projectKeyInput) (projectSummaryJSON, error) {
+	if err := checkKey(in.Key); err != nil {
+		return projectSummaryJSON{}, err
+	}
 	sum, err := s.deps.Service.Project(in.Key)
 	if err != nil {
 		return projectSummaryJSON{}, err
@@ -83,6 +86,9 @@ func (s *Server) createProject(_ context.Context, in createProjectInput) (projec
 }
 
 func (s *Server) renameProject(_ context.Context, in renameProjectInput) (string, error) {
+	if err := checkKey(in.Key); err != nil {
+		return "", err
+	}
 	if err := s.deps.Service.RenameProject(in.Key, in.Name); err != nil {
 		return "", err
 	}
@@ -91,6 +97,9 @@ func (s *Server) renameProject(_ context.Context, in renameProjectInput) (string
 }
 
 func (s *Server) deleteProject(_ context.Context, in projectKeyInput) (string, error) {
+	if err := checkKey(in.Key); err != nil {
+		return "", err
+	}
 	if err := s.deps.Service.DeleteProject(in.Key); err != nil {
 		return "", err
 	}
@@ -98,6 +107,9 @@ func (s *Server) deleteProject(_ context.Context, in projectKeyInput) (string, e
 }
 
 func (s *Server) getBoard(_ context.Context, in projectKeyInput) (boardJSON, error) {
+	if err := checkKey(in.Key); err != nil {
+		return boardJSON{}, err
+	}
 	b, err := s.deps.Service.Board(in.Key)
 	if err != nil {
 		return boardJSON{}, err

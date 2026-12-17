@@ -44,6 +44,9 @@ func (s *Server) addCommentTools() {
 }
 
 func (s *Server) addComment(_ context.Context, in addCommentInput) (commentJSON, error) {
+	if err := checkTaskID(in.ID); err != nil {
+		return commentJSON{}, err
+	}
 	author := s.deps.Author
 	if in.Author != nil {
 		author = *in.Author
@@ -56,6 +59,12 @@ func (s *Server) addComment(_ context.Context, in addCommentInput) (commentJSON,
 }
 
 func (s *Server) editComment(_ context.Context, in editCommentInput) (string, error) {
+	if err := checkTaskID(in.ID); err != nil {
+		return "", err
+	}
+	if err := checkCommentID(in.CommentID); err != nil {
+		return "", err
+	}
 	if err := s.deps.Service.EditComment(in.ID, in.CommentID, in.Body); err != nil {
 		return "", err
 	}
@@ -63,6 +72,12 @@ func (s *Server) editComment(_ context.Context, in editCommentInput) (string, er
 }
 
 func (s *Server) deleteComment(_ context.Context, in deleteCommentInput) (string, error) {
+	if err := checkTaskID(in.ID); err != nil {
+		return "", err
+	}
+	if err := checkCommentID(in.CommentID); err != nil {
+		return "", err
+	}
 	if err := s.deps.Service.DeleteComment(in.ID, in.CommentID); err != nil {
 		return "", err
 	}
