@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -35,6 +38,14 @@ func runMCP(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := shutdownSignals()
 	defer stop()
+	// A client that closes stdout makes the next write raise SIGPIPE, which by default kills the process before the
+	// store is closed. While a channel is registered with signal.Notify, the write fails with an error instead, which
+	// ends the session normally. signal.Ignore would also work, but it's process-wide, would be inherited by child
+	// processes and would stay in effect after this function returns. The channel is never read: the failed write
+	// is the notification, and the buffer lets Go drop signals without blocking.
+	brokenPipe := make(chan os.Signal, 1)
+	signal.Notify(brokenPipe, syscall.SIGPIPE)
+	defer signal.Stop(brokenPipe)
 	cfg := mcpConfig{author: author, dbPath: dbPath}
 	if err := mcpServe(ctx, store, mcpserver.NewIOTransport(stdin, stdout), cfg); err != nil {
 		fmt.Fprintln(stderr, "board mcp:", err)

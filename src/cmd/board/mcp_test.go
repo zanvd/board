@@ -1,15 +1,19 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -96,6 +100,9 @@ func TestRunMCPWithoutDataDir(t *testing.T) {
 	}
 }
 
+// initLine is the request that opens an MCP session, as it goes over stdin.
+const initLine = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"v0"}}}` + "\n"
+
 // TestRunMCPStopsNormallyWhenStdinEndsBeforeTheAnswer is `printf '<initialize>\n' | board mcp`: stdin ends
 // right after the request, so its answer may be refused. The client has hung up, so that's a normal stop.
 func TestRunMCPStopsNormallyWhenStdinEndsBeforeTheAnswer(t *testing.T) {
@@ -103,7 +110,7 @@ func TestRunMCPStopsNormallyWhenStdinEndsBeforeTheAnswer(t *testing.T) {
 	t.Cleanup(func() { dataDir = old })
 	dataDir = filepath.Join(t.TempDir(), "data")
 
-	stdin := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"v0"}}}` + "\n")
+	stdin := strings.NewReader(initLine)
 	var out, errOut bytes.Buffer
 	if code := runMCP(nil, stdin, &out, &errOut); code != 0 {
 		t.Errorf("exit code = %d, want 0 (stderr %q)", code, errOut.String())
@@ -116,6 +123,79 @@ func TestRunMCPStopsNormallyWhenStdinEndsBeforeTheAnswer(t *testing.T) {
 		if !json.Valid([]byte(line)) || !strings.Contains(line, `"jsonrpc":"2.0"`) {
 			t.Errorf("stdout line %q isn't a JSON-RPC message", line)
 		}
+	}
+}
+
+// TestRunMCPClosesTheStoreWhenStdoutBreaks runs itself in a child process, which is `board mcp` on the real file
+// descriptors: only a broken pipe on stdout or stderr kills a process. The client stops reading stdout, keeps stdin
+// open and sends a call.
+func TestRunMCPClosesTheStoreWhenStdoutBreaks(t *testing.T) {
+	t.Parallel()
+	// The child gets its data folder as an argument, so that nothing in the environment can point it at another one.
+	if dir := flag.Arg(0); dir != "" {
+		dataDir = dir
+		os.Exit(run([]string{"mcp"}, os.Stdout, os.Stderr, noUI))
+	}
+
+	dir := filepath.Join(t.TempDir(), "data")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel) // for t.Fatal before command starts.
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRunMCPClosesTheStoreWhenStdoutBreaks$", "--", dir)
+	var stderr syncBuffer
+	cmd.Stderr = &stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// A t.Fatal below must not leave the child running with the data folder open: t.TempDir's cleanup, which runs after
+	// this one, would then race with it. So kill the child (cancel) and reap it on every path.
+	waited := false
+	t.Cleanup(func() {
+		cancel()
+		if !waited {
+			_ = cmd.Wait()
+		}
+	})
+	send := func(line string) {
+		t.Helper()
+		if _, err := io.WriteString(stdin, line); err != nil {
+			t.Fatalf("write to stdin: %v (stderr %q)", err, stderr.String())
+		}
+	}
+
+	// The answer shows that the server is running, with the database open.
+	send(initLine)
+	if _, err := bufio.NewReader(stdout).ReadString('\n'); err != nil {
+		t.Fatalf("read the answer to initialize: %v (stderr %q)", err, stderr.String())
+	}
+	wal := filepath.Join(dir, "board.db-wal")
+	if _, err := os.Stat(wal); err != nil {
+		t.Fatalf("no write-ahead log while the server runs: %v", err)
+	}
+
+	if err := stdout.Close(); err != nil {
+		t.Fatalf("close stdout: %v", err)
+	}
+	send(`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n")
+	send(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"info","arguments":{}}}` + "\n")
+	// Wait closes stdin only after the child has exited.
+	err = cmd.Wait()
+	waited = true
+	if code := cmd.ProcessState.ExitCode(); code != 1 {
+		t.Errorf("child = %v, want exit code 1", err)
+	}
+	if s := stderr.String(); !strings.HasPrefix(s, "board mcp: ") || !strings.Contains(s, syscall.EPIPE.Error()) {
+		t.Errorf("stderr = %q, want board mcp's broken pipe error", s)
+	}
+	if _, err := os.Stat(wal); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the database wasn't closed: the write-ahead log is still there (stat: %v)", err)
 	}
 }
 
