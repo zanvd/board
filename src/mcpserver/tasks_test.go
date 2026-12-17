@@ -181,6 +181,18 @@ func TestCreateTaskDescriptionExplainsEveryLinkKind(t *testing.T) {
 	}
 }
 
+func TestCreateTaskDescriptionSaysToConfirmBeforeReplacingAParent(t *testing.T) {
+	t.Parallel()
+	cs := session(t, newTestServer().Server)
+
+	got := listedTool(t, cs, "create_task").Description
+	want := "Before adding a child link, use get_task to check whether the other task (task_id) already has a " +
+		"parent, and if it does, confirm with the user before replacing it."
+	if !strings.Contains(got, want) {
+		t.Errorf("create_task description %q lacks %q", got, want)
+	}
+}
+
 // updateTaskServer has BRD-1 in todo, with a description, ahead of BRD-2, and BRD-3 in done. The clock has moved
 // on since, so a write sets a new updated_at.
 func updateTaskServer(t *testing.T) *testServer {

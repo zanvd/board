@@ -60,7 +60,9 @@ func createTaskDescription() string {
 	for _, k := range tracker.LinkKinds {
 		fmt.Fprintf(&b, "- %s: %s\n", k, linkSentences[k])
 	}
-	b.WriteString("A task has only one parent, so give at most one parent link.")
+	b.WriteString("\nA task has only one parent, so give at most one parent link. Before adding a child link, use " +
+		"get_task to check whether the other task (task_id) already has a parent, and if it does, confirm with " +
+		"the user before replacing it.")
 	return b.String()
 }
 
