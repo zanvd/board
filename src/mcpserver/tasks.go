@@ -27,11 +27,11 @@ func (s *Server) addTaskTools() {
 	addTool(s, &mcp.Tool{
 		Name: "update_task",
 		Description: "Changes a task's summary, description or status, and returns the updated task. Only the " +
-			"given fields change. base_updated_at is required: copy updated_at exactly from get_task. A status " +
-			"change sends the task to the end of the new column; use move_task to choose the position. If the " +
-			"task was changed since base_updated_at, the call fails with code conflict and the stored task in " +
-			"error.current: show the user what differs, and only if the user says to overwrite, resend with " +
-			"base_updated_at set to current.updated_at.",
+			"given fields change. base_updated_at is required: copy updated_at exactly from the latest result of " +
+			"get_task, create_task or update_task for this task. A status change sends the task to the end of the " +
+			"new column; use move_task to choose the position. If the task was changed since base_updated_at, the " +
+			"call fails with code conflict and the stored task in error.current: show the user what differs, and " +
+			"only if the user says to overwrite, resend with base_updated_at set to current.updated_at.",
 		Annotations: writes(),
 	}, s.updateTask)
 	addConfirmTool(s, &mcp.Tool{
@@ -45,7 +45,9 @@ func (s *Server) addTaskTools() {
 		Description: "Changes a task's status and priority. Priority means position in the column: 0 is the top. " +
 			"position is the task's final index in the target column, counted without the task itself and clamped " +
 			"to the column. Without position the task goes to the end of the column. To reorder a task within " +
-			"its column, give its current status.",
+			"its column, give its current status. A change of status changes the task's updated_at (a reorder " +
+			"within the column doesn't), so call get_task again before update_task, " +
+			"and base your changes on what it returns.",
 		Annotations: writes(),
 	}, s.moveTask)
 }
@@ -81,7 +83,7 @@ type updateTaskInput struct {
 	Description *string         `json:"description,omitempty" jsonschema:"The new description, replacing the old one."`
 	Status      *tracker.Status `json:"status,omitempty" jsonschema:"The column to put the task in."`
 	// A string, so that a malformed value reaches the handler and is reported with the JSON error body.
-	BaseUpdatedAt string `json:"base_updated_at" jsonschema:"The task's updated_at, copied exactly from get_task."`
+	BaseUpdatedAt string `json:"base_updated_at" jsonschema:"The task's updated_at, copied exactly from the latest result of get_task, create_task or update_task."`
 }
 
 type moveTaskInput struct {

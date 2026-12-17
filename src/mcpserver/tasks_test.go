@@ -289,6 +289,46 @@ func TestUpdateTaskConflict(t *testing.T) {
 	}
 }
 
+func TestStatusMoveMakesUpdatedAtStale(t *testing.T) {
+	t.Parallel()
+	ts := updateTaskServer(t)
+	cs := session(t, ts.Server)
+	base := getTaskByTool(t, cs, "BRD-1").UpdatedAt.Format(time.RFC3339Nano)
+	update := func(summary, base string) *mcp.CallToolResult {
+		return call(t, cs, "update_task", map[string]any{"id": "BRD-1", "summary": summary, "base_updated_at": base})
+	}
+
+	// A reorder within the column doesn't change updated_at.
+	confirmationOf(t, call(t, cs, "move_task", map[string]any{"id": "BRD-1", "status": "todo"}))
+	base = resultOf[taskJSON](t, update("Reordered", base)).UpdatedAt.Format(time.RFC3339Nano)
+
+	ts.clock.Advance(time.Minute)
+	confirmationOf(t, call(t, cs, "move_task", map[string]any{"id": "BRD-1", "status": "in_progress"}))
+	if got := errorOf(t, update("Moved", base)); got.Code != "conflict" {
+		t.Errorf("error = %+v, want conflict", got)
+	}
+	resultOf[taskJSON](t, update("Moved", getTaskByTool(t, cs, "BRD-1").UpdatedAt.Format(time.RFC3339Nano)))
+}
+
+func TestMoveAndUpdateTaskDescriptionsSayWhereUpdatedAtComesFrom(t *testing.T) {
+	t.Parallel()
+	cs := session(t, newTestServer().Server)
+
+	const stale = "A change of status changes the task's updated_at (a reorder within the column doesn't), " +
+		"so call get_task again before update_task, and base your changes on what it returns."
+	if got := listedTool(t, cs, "move_task").Description; !strings.Contains(got, stale) {
+		t.Errorf("move_task description %q lacks %q", got, stale)
+	}
+	const source = "from the latest result of get_task, create_task or update_task"
+	update := listedTool(t, cs, "update_task")
+	if !strings.Contains(update.Description, source) {
+		t.Errorf("update_task description %q lacks %q", update.Description, source)
+	}
+	if got := mustJSON(t, update.InputSchema); !strings.Contains(got, source) {
+		t.Errorf("update_task input schema %s lacks %q", got, source)
+	}
+}
+
 func TestUpdateTaskErrors(t *testing.T) {
 	t.Parallel()
 	ts := updateTaskServer(t)
